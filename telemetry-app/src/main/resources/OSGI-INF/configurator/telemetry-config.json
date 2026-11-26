@@ -4,7 +4,7 @@
     "futureToleranceSeconds": 300,
     "maxSampleAge": "P90D",
     "ratedPowerMinW": 1000,
-    "ratedPowerMaxW": 150000,
+    "ratedPowerMaxW": 350000,
     "maxBatchSize": 500
   },
 
