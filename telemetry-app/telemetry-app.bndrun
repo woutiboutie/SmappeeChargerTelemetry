@@ -9,6 +9,7 @@
 -runee: JavaSE-21
 
 -runrequires: \
+    bnd.identity;id='org.apache.aries.spifly.dynamic.bundle',\
     bnd.identity;id='telemetry.app',\
     bnd.identity;id='telemetry.rest',\
     bnd.identity;id='telemetry.store.mysql',\
@@ -22,8 +23,19 @@
     bnd.identity;id='org.ops4j.pax.jdbc.pool.hikaricp',\
     bnd.identity;id='org.ops4j.pax.jdbc.mysql',\
     bnd.identity;id='org.apache.felix.log',\
-    bnd.identity;id='org.apache.felix.configadmin.plugin.interpolation',\
-    bnd.identity;id='slf4j.simple'
+    bnd.identity;id='org.apache.felix.configadmin.plugin.interpolation'
+
+# SLF4J 2.x is on the launcher classpath and exported as system packages, not as bundles: slf4j-api binds
+# its provider on first use, and in a bundle that happens before SPI-Fly has registered slf4j-simple (NOP logging).
+# Bundles still import org.slf4j [2.0,3) from the framework.
+-runpath: \
+    slf4j.api;version='[2.0.17,2.0.18)',\
+    slf4j.simple;version='[2.0.17,2.0.18)'
+
+-runsystempackages: \
+    org.slf4j;version=2.0.17,\
+    org.slf4j.spi;version=2.0.17,\
+    org.slf4j.helpers;version=2.0.17
 
 -runproperties: \
     org.osgi.service.http.port=8080,\
@@ -43,7 +55,6 @@
 	jakarta.xml.bind-api;version='[2.3.3,2.3.4)',\
 	jakarta.xml.soap-api;version='[1.4.2,1.4.3)',\
 	jakarta.xml.ws-api;version='[2.3.3,2.3.4)',\
-	javax.ws.rs-api;version='[2.1.99,2.1.100)',\
 	org.apache.aries.component-dsl.component-dsl;version='[1.2.2,1.2.3)',\
 	org.apache.aries.jax.rs.whiteboard;version='[2.0.2,2.0.3)',\
 	org.apache.aries.spifly.dynamic.bundle;version='[1.3.8,1.3.9)',\
@@ -81,11 +92,7 @@
 	org.osgi.util.converter;version='[1.0.9,1.0.10)',\
 	org.osgi.util.function;version='[1.2.0,1.2.1)',\
 	org.osgi.util.promise;version='[1.3.0,1.3.1)',\
-	slf4j.api;version='[1.7.36,1.7.37)',\
-	slf4j.simple;version='[1.7.36,1.7.37)',\
 	stax2-api;version='[4.2.1,4.2.2)',\
-	telemetry.api;version='[0.1.0,0.1.1)',\
 	telemetry.core;version='[0.1.0,0.1.1)',\
 	telemetry.rest;version='[0.1.0,0.1.1)',\
-	telemetry.spi;version='[0.1.0,0.1.1)',\
 	telemetry.store.mysql;version='[0.1.0,0.1.1)'
