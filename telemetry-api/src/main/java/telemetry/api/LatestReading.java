@@ -8,7 +8,9 @@ import java.time.Instant;
  * @param chargerId the charger
  * @param lastPushAt recordedAt of the charger's most recent committed batch, including duplicate-only pushes
  * @param reading current belief of the newest interval of the most recent storing push, or {@code null}
- * @param revisionCount number of revisions stored for that interval (0 when {@code reading} is null)
+ * @param revisionCount number of revisions stored for that interval (0 when {@code reading} is null). ADR 0008
+ *     shows it inside the {@code reading} object in JSON; the REST adapter reshapes it there, the record keeps it
+ *     beside the reading so the api stays one flat value.
  */
 public record LatestReading(String chargerId, Instant lastPushAt, Reading reading, int revisionCount) {
 

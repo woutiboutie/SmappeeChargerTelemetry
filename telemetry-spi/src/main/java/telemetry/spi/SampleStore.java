@@ -14,6 +14,17 @@ import telemetry.api.Revision;
  * result (the core checks the {@link ChargerRegistry} for 404s); {@code asOf} is an instant, and only revisions with
  * {@code recordedAt <= asOf} are considered (ADR 0001). Methods throw
  * {@link telemetry.api.TelemetryUnavailableException} when the database cannot be reached.
+ *
+ * <p><b>Composite responses are not snapshot-consistent across calls.</b> Each method runs in its own read. A
+ * response that combines several calls (latest reading, history) must therefore call them in this order, which
+ * makes the combination monotone because the store is append-only (ADR 0001):
+ * <ol>
+ *   <li>the data first: {@link #latestRevision} or {@link #recentRevisions},</li>
+ *   <li>then the counts: {@link #countRevisions},</li>
+ *   <li>then the charger row last: {@link ChargerRegistry#find} for {@code lastPushAt}.</li>
+ * </ol>
+ * With this order {@code lastPushAt >= reading.recordedAt} and {@code totalRevisions >= items.size()} hold, and core
+ * still clamps defensively (for example {@code max(total, items.size())}) before building the api records.
  */
 public interface SampleStore {
 

@@ -8,6 +8,10 @@ import java.time.Instant;
  * <p>Every method that takes a charger id throws {@link UnknownChargerException} when the charger has never
  * pushed. Interval arguments must be on a 5-minute boundary and {@code asOf} must not be in the future; both
  * violations throw {@link InvalidRequestException}. A {@code null} {@code asOf} means "now".
+ *
+ * <p>Composite responses ({@link #latest}, {@link #history}) are built from several store reads and are not one
+ * snapshot. Implementations read the data before the counts and the charger row, so the response is still
+ * consistent (see {@code SampleStore}). The record constructors do not re-check cross-field consistency for these.
  */
 public interface ReadingQueryService {
 

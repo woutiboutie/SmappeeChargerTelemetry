@@ -7,6 +7,12 @@ import telemetry.api.ChargerInfo;
 /**
  * Read access to the charger rows (ADR 0009, 0013). Registration itself happens inside
  * {@link SampleStore#inChargerTransaction} on the first accepted push, so there is no create method here.
+ *
+ * <p>Like {@link SampleStore}, implementations throw {@link telemetry.api.TelemetryUnavailableException} when the
+ * database cannot be reached or a lock wait times out. They never leak {@code SQLException} or other runtime
+ * exceptions, because those would surface as a 500 instead of a 503 (ADR 0011).
+ *
+ * <p>An unknown charger is an empty result, not an error; the core maps it to 404.
  */
 public interface ChargerRegistry {
 

@@ -70,7 +70,7 @@ class RecordsTest {
 
     @Test
     void ingestRequestCopiesCollections() {
-        var samples = new ArrayList<Map<String, Object>>();
+        var samples = new ArrayList<Object>();
         samples.add(Map.of("sequence", 1));
         var charger = new HashMap<String, Object>();
         charger.put("ratedPowerW", 22000);
@@ -82,6 +82,58 @@ class RecordsTest {
         assertThat(request.samples()).hasSize(1);
         assertThat(request.charger()).containsEntry("ratedPowerW", 22000);
         assertThatThrownBy(() -> request.samples().add(Map.of())).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void ingestRequestToleratesJsonNullsAndNonObjectElements() {
+        var charger = new HashMap<String, Object>();
+        charger.put("ratedPowerW", null);
+        charger.put("firmwareVersion", "2.4.1");
+        var nested = new HashMap<String, Object>();
+        nested.put("energyWh", null);
+        var samples = new ArrayList<Object>();
+        samples.add(null);
+        samples.add(1);
+        samples.add("x");
+        samples.add(nested);
+
+        var request = new IngestRequest("charger-001", charger, samples);
+
+        assertThat(request.charger()).containsEntry("ratedPowerW", null).containsEntry("firmwareVersion", "2.4.1");
+        assertThat(request.samples()).hasSize(4);
+        assertThat(request.samples().get(0)).isNull();
+        assertThat(request.samples().get(1)).isEqualTo(1);
+        assertThat(request.samples().get(2)).isEqualTo("x");
+        assertThat(castMap(request.samples().get(3))).containsEntry("energyWh", null);
+    }
+
+    @Test
+    void ingestRequestCopiesNestedObjectsDeeply() {
+        var nested = new HashMap<String, Object>();
+        nested.put("energyWh", 100L);
+        var samples = new ArrayList<Object>();
+        samples.add(nested);
+
+        var request = new IngestRequest("charger-001", null, samples);
+        nested.put("energyWh", 999L);
+
+        assertThat(request.charger()).isNull();
+        assertThat(castMap(request.samples().get(0))).containsEntry("energyWh", 100L);
+        assertThatThrownBy(() -> ((Map<String, Object>) request.samples().get(0)).put("x", 1))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void ingestRequestRejectsNullSampleListAndBlankId() {
+        assertThatThrownBy(() -> new IngestRequest("charger-001", null, null))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new IngestRequest(" ", null, List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Object value) {
+        return (Map<String, Object>) value;
     }
 
     @Test
@@ -134,6 +186,8 @@ class RecordsTest {
     void chargerMetadataRejectsNonPositiveRating() {
         assertThat(new ChargerMetadata(null, "2.4.1").ratedPowerW()).isNull();
         assertThatThrownBy(() -> new ChargerMetadata(-5, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(new ChargerMetadata(null, "x".repeat(64)).firmwareVersion()).hasSize(64);
+        assertThatThrownBy(() -> new ChargerMetadata(null, "x".repeat(65))).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
