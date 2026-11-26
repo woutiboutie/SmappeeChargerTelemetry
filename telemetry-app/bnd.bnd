@@ -1,0 +1,4 @@
+Bundle-SymbolicName: telemetry.app
+Bundle-Name: Charger Telemetry Application
+Bundle-Description: Runtime configuration only: Configurator JSON (telemetry.validation, telemetry.rest, the telemetry DataSource). Versioned with the code.
+Include-Resource: OSGI-INF/configurator=src/main/resources/OSGI-INF/configurator

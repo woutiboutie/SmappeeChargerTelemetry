@@ -12,7 +12,318 @@
   </parent>
 
   <artifactId>telemetry-app</artifactId>
-  <packaging>pom</packaging>
+  <packaging>jar</packaging>
   <name>telemetry-app</name>
-  <description>Runtime assembly: Felix launch configuration and bndrun (filled in by the infrastructure part).</description>
+  <description>Runtime assembly: bndrun for an executable Apache Felix jar, plus the Configurator JSON (no code).</description>
+
+  <properties>
+    <felix.framework.version>7.0.5</felix.framework.version>
+    <felix.scr.version>2.3.0</felix.scr.version>
+    <felix.configadmin.version>1.10.0</felix.configadmin.version>
+    <felix.configadmin.interpolation.version>1.2.8</felix.configadmin.interpolation.version>
+    <felix.configurator.version>1.0.18</felix.configurator.version>
+    <felix.http.jetty.version>4.2.32</felix.http.jetty.version>
+    <felix.http.servlet-api.version>1.2.0</felix.http.servlet-api.version>
+    <felix.log.version>1.3.2</felix.log.version>
+    <aries.jaxrs.whiteboard.version>2.0.2</aries.jaxrs.whiteboard.version>
+    <cxf.version>3.5.5</cxf.version>
+    <pax.jdbc.version>1.5.7</pax.jdbc.version>
+    <!-- slf4j 1.7.x: the Felix/Jetty/HikariCP bundles here import org.slf4j [1.6,2) without the 2.x ServiceLoader extender requirement -->
+    <slf4j.runtime.version>1.7.36</slf4j.runtime.version>
+    <spifly.version>1.3.8</spifly.version>
+    <mysql.pax.version>8.3.0</mysql.pax.version>
+    <osgi.service.configurator.version>1.0.1</osgi.service.configurator.version>
+    <hikari.pax.version>4.0.3</hikari.pax.version>
+  </properties>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>biz.aQute.bnd</groupId>
+        <artifactId>bnd-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>bnd-process</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <configuration>
+          <archive>
+            <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
+          </archive>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>biz.aQute.bnd</groupId>
+        <artifactId>bnd-resolver-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>resolve</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <failOnChanges>false</failOnChanges>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>biz.aQute.bnd</groupId>
+        <artifactId>bnd-export-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals>
+              <goal>export</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <bndruns>
+            <bndrun>telemetry-app.bndrun</bndrun>
+          </bndruns>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+  <dependencies>
+    <!-- Project bundles (the runtime is assembled from these) -->
+    <dependency>
+      <groupId>telemetry</groupId>
+      <artifactId>telemetry-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>telemetry</groupId>
+      <artifactId>telemetry-spi</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>telemetry</groupId>
+      <artifactId>telemetry-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>telemetry</groupId>
+      <artifactId>telemetry-store-mysql</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>telemetry</groupId>
+      <artifactId>telemetry-rest</artifactId>
+    </dependency>
+
+    <!-- OSGi compendium and core service APIs that the Felix service bundles import -->
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.component</artifactId>
+      <version>1.5.1</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.cm</artifactId>
+      <version>1.6.1</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.util.promise</artifactId>
+      <version>1.3.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.util.function</artifactId>
+      <version>1.2.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.log</artifactId>
+      <version>1.5.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.event</artifactId>
+      <version>1.4.1</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.metatype</artifactId>
+      <version>1.4.1</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.http</artifactId>
+      <version>1.2.2</version>
+    </dependency>
+
+    <!-- Apache Felix framework and services -->
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.framework</artifactId>
+      <version>${felix.framework.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.scr</artifactId>
+      <version>${felix.scr.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.configadmin</artifactId>
+      <version>${felix.configadmin.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.configadmin.plugin.interpolation</artifactId>
+      <version>${felix.configadmin.interpolation.version}</version>
+    </dependency>
+    <!-- JSON-P implementation for the Configurator's JSON reader (cm.json imports jakarta.json 2.x) -->
+    <dependency>
+      <groupId>org.glassfish</groupId>
+      <artifactId>jakarta.json</artifactId>
+      <version>2.0.1</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.cm.json</artifactId>
+      <version>2.0.8</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.configurator</artifactId>
+      <version>${felix.configurator.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.log</artifactId>
+      <version>${felix.log.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.http.jetty</artifactId>
+      <version>${felix.http.jetty.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.felix</groupId>
+      <artifactId>org.apache.felix.http.servlet-api</artifactId>
+      <version>${felix.http.servlet-api.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.configurator</artifactId>
+      <version>${osgi.service.configurator.version}</version>
+    </dependency>
+
+    <!-- ServiceLoader processor (osgi.extender=osgi.serviceloader.processor) for the javax.ws.rs spec bundle's RuntimeDelegate lookup -->
+    <dependency>
+      <groupId>org.apache.aries.spifly</groupId>
+      <artifactId>org.apache.aries.spifly.dynamic.bundle</artifactId>
+      <version>${spifly.version}</version>
+    </dependency>
+
+    <!-- REST: Aries JAX-RS Whiteboard (javax.ws.rs 2.1) with its Apache CXF runtime.
+         javax.ws.rs itself comes from the geronimo 2.1 spec bundle the whiteboard imports; the root javax.ws.rs-api
+         jar is not used at runtime, two providers of the same package break the SseEventSource builder. -->
+    <dependency>
+      <groupId>org.apache.aries.jax.rs</groupId>
+      <artifactId>org.apache.aries.jax.rs.whiteboard</artifactId>
+      <version>${aries.jaxrs.whiteboard.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.cxf</groupId>
+      <artifactId>cxf-rt-frontend-jaxrs</artifactId>
+      <version>${cxf.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.cxf</groupId>
+      <artifactId>cxf-rt-rs-client</artifactId>
+      <version>${cxf.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.jaxrs</artifactId>
+    </dependency>
+
+    <!-- JAXB runtime (OSGi bundle with txw2 and istack embedded) for the Aries whiteboard's Java 9+ variant -->
+    <dependency>
+      <groupId>com.sun.xml.bind</groupId>
+      <artifactId>jaxb-osgi</artifactId>
+      <version>2.3.5</version>
+    </dependency>
+
+    <!-- JSON -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.datatype</groupId>
+      <artifactId>jackson-datatype-jsr310</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.jaxrs</groupId>
+      <artifactId>jackson-jaxrs-json-provider</artifactId>
+    </dependency>
+
+    <!-- Persistence: pax-jdbc config + HikariCP pool + MySQL driver -->
+    <dependency>
+      <groupId>org.ops4j.pax.jdbc</groupId>
+      <artifactId>pax-jdbc-config</artifactId>
+      <version>${pax.jdbc.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.util.converter</artifactId>
+      <version>1.0.9</version>
+    </dependency>
+    <dependency>
+      <groupId>org.osgi</groupId>
+      <artifactId>org.osgi.service.jdbc</artifactId>
+      <version>1.1.0</version>
+    </dependency>
+    <dependency>
+      <groupId>org.ops4j.pax.jdbc</groupId>
+      <artifactId>pax-jdbc-common</artifactId>
+      <version>${pax.jdbc.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.ops4j.pax.jdbc</groupId>
+      <artifactId>pax-jdbc-pool-common</artifactId>
+      <version>${pax.jdbc.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.ops4j.pax.jdbc</groupId>
+      <artifactId>pax-jdbc-pool-hikaricp</artifactId>
+      <version>${pax.jdbc.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.ops4j.pax.jdbc</groupId>
+      <artifactId>pax-jdbc-mysql</artifactId>
+      <version>${pax.jdbc.version}</version>
+    </dependency>
+    <!-- pax-jdbc-mysql 1.5.x imports com.mysql.cj.jdbc [8.3,9): Connector/J 8.3 still speaks MySQL 8.4 -->
+    <dependency>
+      <groupId>com.mysql</groupId>
+      <artifactId>mysql-connector-j</artifactId>
+      <version>${mysql.pax.version}</version>
+    </dependency>
+    <!-- pax-jdbc-pool-hikaricp 1.5.x imports com.zaxxer.hikari [4.0,5.0): pin the version it wires against -->
+    <dependency>
+      <groupId>com.zaxxer</groupId>
+      <artifactId>HikariCP</artifactId>
+      <version>${hikari.pax.version}</version>
+    </dependency>
+
+    <!-- Logging to stdout -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>${slf4j.runtime.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <version>${slf4j.runtime.version}</version>
+    </dependency>
+  </dependencies>
 </project>
