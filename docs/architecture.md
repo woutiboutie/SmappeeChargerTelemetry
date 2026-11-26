@@ -9,7 +9,7 @@ The diagrams are Mermaid and render on GitHub/GitLab.
 flowchart LR
     subgraph compose["docker compose"]
         direction LR
-        c1["charger-001<br/>profile: clean · 7.4 kW"]
+        c1["charger-001<br/>profile: clean · 22 kW"]
         c2["charger-002<br/>profile: flaky · 11 kW"]
         c3["charger-003<br/>profile: garbage · 22 kW"]
 
