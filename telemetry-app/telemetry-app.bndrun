@@ -32,6 +32,13 @@
     slf4j.api;version='[2.0.17,2.0.18)',\
     slf4j.simple;version='[2.0.17,2.0.18)'
 
+# Duplicate providers the resolver can pick from a fresh Maven repository (seen in the container build, not on the
+# host): a second javax.ws.rs (jakarta.ws.rs-api) breaks the Aries whiteboard's SseEventSource.Builder (VerifyError),
+# and a second javax.servlet (tomcat-servlet-api) competes with the Felix HTTP servlet-api. Keep exactly one of each.
+-runblacklist: \
+    bnd.identity;id='jakarta.ws.rs-api',\
+    bnd.identity;id='org.apache.tomcat-servlet-api'
+
 -runsystempackages: \
     org.slf4j;version=2.0.17,\
     org.slf4j.spi;version=2.0.17,\
@@ -95,4 +102,12 @@
 	stax2-api;version='[4.2.1,4.2.2)',\
 	telemetry.core;version='[0.1.0,0.1.1)',\
 	telemetry.rest;version='[0.1.0,0.1.1)',\
-	telemetry.store.mysql;version='[0.1.0,0.1.1)'
+	telemetry.store.mysql;version='[0.1.0,0.1.1)',\
+	com.fasterxml.jackson.core.jackson-annotations;version='[2.22.0,2.22.1)',\
+	com.fasterxml.jackson.core.jackson-core;version='[2.22.4,2.22.5)',\
+	com.fasterxml.jackson.core.jackson-databind;version='[2.22.4,2.22.5)',\
+	com.fasterxml.jackson.datatype.jackson-datatype-jsr310;version='[2.22.4,2.22.5)',\
+	com.fasterxml.jackson.jaxrs.jackson-jaxrs-base;version='[2.22.4,2.22.5)',\
+	com.fasterxml.jackson.jaxrs.jackson-jaxrs-json-provider;version='[2.22.4,2.22.5)',\
+	telemetry.api;version='[0.1.0,0.1.1)',\
+	telemetry.spi;version='[0.1.0,0.1.1)'
