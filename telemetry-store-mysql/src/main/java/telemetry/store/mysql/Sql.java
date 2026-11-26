@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -57,7 +58,7 @@ final class Sql {
         try (Connection connection = dataSource.getConnection()) {
             return work.apply(connection);
         } catch (SQLException e) {
-            throw unchecked(e);
+            throw readFailure(e);
         }
     }
 
@@ -67,9 +68,13 @@ final class Sql {
         R apply(A argument) throws SQLException;
     }
 
-    /** Instant to a DATETIME value holding UTC. Null stays null. */
+    /**
+     * Instant to a DATETIME(6) value holding UTC. Null stays null. Sub-microsecond digits are floored, never rounded,
+     * so a bound instant never moves later than the one asked for (Connector/J would otherwise round half-up).
+     */
     static LocalDateTime toUtc(Instant instant) {
-        return instant == null ? null : LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+        return instant == null ? null
+                : LocalDateTime.ofInstant(instant.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
     }
 
     /** DATETIME value holding UTC to an Instant. Null stays null. Independent of the JVM default time zone. */
@@ -110,6 +115,17 @@ final class Sql {
     /** Comma-separated {@code ?} placeholders for an IN list. */
     static String placeholders(int count) {
         return String.join(",", java.util.Collections.nCopies(count, "?"));
+    }
+
+    /**
+     * Translation for read paths. A deadlock is not a retry signal outside a unit of work, so it becomes an unavailable
+     * error with a short Retry-After instead of leaking {@link DeadlockRetry} to the core and REST.
+     */
+    static RuntimeException readFailure(SQLException e) {
+        if (e.getErrorCode() == ER_LOCK_DEADLOCK) {
+            return new TelemetryUnavailableException("database deadlock on read", DEADLOCK_RETRY_AFTER, e);
+        }
+        return unchecked(e);
     }
 
     /**
