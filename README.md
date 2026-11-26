@@ -4,8 +4,10 @@ An OSGi backend (Apache Felix) that ingests EV-charger energy samples over REST 
 append-only and bitemporal, so you can ask what the backend believed at any earlier time. A Java charger simulator
 produces realistic, messy data for it.
 
-Status: infrastructure part. The runtime, Docker setup and smoke test are in place. The business endpoints are being
-implemented in parallel, so `scripts/smoke.sh` passes only once they are merged.
+Status: end to end. The full reactor (`mvn -B verify`, including the MySQL Testcontainers ITs), the Felix runtime and the
+compose stack run together, and `scripts/smoke.sh` passes against `docker compose up`. The Felix runtime bundle list is
+recomputed at package time; `telemetry-app.bndrun` blacklists the duplicate `javax.ws.rs` and `javax.servlet` providers
+so the resolved set does not depend on the local Maven repository.
 
 ## Layout
 
