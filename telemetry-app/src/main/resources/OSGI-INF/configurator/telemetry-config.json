@@ -1,0 +1,27 @@
+{
+  "telemetry.validation": {
+    "driftFlagSeconds": 30,
+    "futureToleranceSeconds": 300,
+    "maxSampleAge": "P90D",
+    "ratedPowerMinW": 1000,
+    "ratedPowerMaxW": 350000,
+    "maxBatchSize": 500
+  },
+
+  "telemetry.rest": {
+    "maxBodyBytes": 1048576
+  },
+
+  "org.ops4j.datasource~telemetry": {
+    "dataSourceName": "telemetry",
+    "osgi.jdbc.driver.name": "mysql",
+    "pool": "hikari",
+    "url": "jdbc:mysql://$[env:MYSQL_HOST;default=localhost]:$[env:MYSQL_PORT;default=3306]/$[env:MYSQL_DATABASE;default=telemetry]?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&rewriteBatchedStatements=true&sessionVariables=innodb_lock_wait_timeout=5",
+    "user": "$[env:MYSQL_USER;default=telemetry]",
+    "password": "$[env:MYSQL_PASSWORD;default=telemetry]",
+    "hikari.maximumPoolSize": 10,
+    "hikari.minimumIdle": 2,
+    "hikari.connectionTimeout": 5000,
+    "hikari.initializationFailTimeout": -1
+  }
+}
