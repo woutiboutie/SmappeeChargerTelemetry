@@ -1,0 +1,3 @@
+Bundle-SymbolicName: telemetry.rest
+Bundle-Name: Charger Telemetry REST
+Bundle-Description: JAX-RS whiteboard resources and problem+json mappers.

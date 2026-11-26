@@ -1,0 +1,3 @@
+Bundle-SymbolicName: telemetry.core
+Bundle-Name: Charger Telemetry Core
+Bundle-Description: Validation, plausibility, energy derivation and service implementations (private).

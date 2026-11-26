@@ -1,0 +1,3 @@
+Bundle-SymbolicName: telemetry.store.mysql
+Bundle-Name: Charger Telemetry MySQL Store
+Bundle-Description: JDBC implementation of the telemetry SPI.

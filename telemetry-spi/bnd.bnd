@@ -1,0 +1,3 @@
+Bundle-SymbolicName: telemetry.spi
+Bundle-Name: Charger Telemetry SPI
+Bundle-Description: Storage SPI (unit of work per charger, read-side queries, charger registry).
