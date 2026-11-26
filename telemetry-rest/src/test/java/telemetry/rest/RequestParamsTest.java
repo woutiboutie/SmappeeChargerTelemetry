@@ -76,4 +76,17 @@ class RequestParamsTest {
         assertThatThrownBy(() -> RequestParams.requireReadableChargerId("bad id"))
                 .isInstanceOfSatisfying(ProblemException.class, e -> assertThat(e.getStatus()).isEqualTo(404));
     }
+
+    @Test
+    void pathSegmentIsParsedWithoutTheQueryPlusHint() {
+        assertThat(RequestParams.requiredPathInstant("intervalStart", "2026-11-26T14:00:00Z"))
+                .isEqualTo(java.time.Instant.parse("2026-11-26T14:00:00Z"));
+        assertThatThrownBy(() -> RequestParams.requiredPathInstant("intervalStart", "2026-11-26T14:00:00 01:00"))
+                .isInstanceOf(ProblemException.class)
+                .satisfies(e -> {
+                    String detail = ((ProblemException) e).getMessage();
+                    assertThat(detail).startsWith("path segment 'intervalStart'");
+                    assertThat(detail).doesNotContain("space where");
+                });
+    }
 }

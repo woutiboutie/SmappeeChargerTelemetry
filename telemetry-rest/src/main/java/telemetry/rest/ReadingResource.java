@@ -55,7 +55,7 @@ public class ReadingResource {
     public Response one(@PathParam("chargerId") String chargerId, @PathParam("intervalStart") String intervalStart,
                         @QueryParam("asOf") String asOf) {
         RequestParams.requireReadableChargerId(chargerId);
-        Instant interval = RequestParams.requiredInstant("intervalStart", intervalStart);
+        Instant interval = RequestParams.requiredPathInstant("intervalStart", intervalStart);
         Instant at = RequestParams.optionalInstant("asOf", asOf);
         return Response.ok(Bodies.ReadingAtBody.of(queries.reading(chargerId, interval, at))).build();
     }
@@ -66,7 +66,7 @@ public class ReadingResource {
     public Response history(@PathParam("chargerId") String chargerId, @PathParam("intervalStart") String intervalStart,
                             @QueryParam("limit") String limit) {
         RequestParams.requireReadableChargerId(chargerId);
-        Instant interval = RequestParams.requiredInstant("intervalStart", intervalStart);
+        Instant interval = RequestParams.requiredPathInstant("intervalStart", intervalStart);
         int size = RequestParams.limit(limit);
         return Response.ok(Bodies.HistoryBody.of(queries.history(chargerId, interval, size))).build();
     }

@@ -33,13 +33,18 @@ final class RequestParams {
         }
     }
 
-    /** A required instant: missing or blank is {@code 400}. */
+    /** A required query parameter instant: missing or blank is {@code 400}. */
     static Instant requiredInstant(String name, String raw) {
         if (raw == null || raw.isBlank()) {
             throw new ProblemException(400, ProblemType.INVALID_REQUEST,
                     "query parameter '" + name + "' is required");
         }
-        return parseInstant(name, raw);
+        return parseInstant(name, raw, false);
+    }
+
+    /** A required path segment instant ({@code intervalStart}): '+' is literal in a path, so no space hint. */
+    static Instant requiredPathInstant(String name, String raw) {
+        return parseInstant(name, raw, true);
     }
 
     /** An optional instant: missing or blank yields {@code null} ("now", decided by the service). */
@@ -47,28 +52,35 @@ final class RequestParams {
         if (raw == null || raw.isBlank()) {
             return null;
         }
-        return parseInstant(name, raw);
+        return parseInstant(name, raw, false);
     }
 
     /**
-     * Parses an ISO-8601 instant with an explicit offset or {@code Z} (ADR 0006). A {@code +} in a query string
+     * Parses an ISO-8601 instant with an explicit offset or {@code Z} (ADR 0006). In a query string a {@code +}
      * arrives as a space; when the value only parses after turning that space back into {@code +}, the request is
-     * rejected with an explanation instead of guessing (ADR 0011).
+     * rejected with an explanation instead of guessing (ADR 0011). Path segments keep {@code +} literal, so the
+     * hint is only given for query parameters.
      */
-    static Instant parseInstant(String name, String raw) {
+    private static Instant parseInstant(String name, String raw, boolean pathSegment) {
         try {
             return OffsetDateTime.parse(raw, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant();
         } catch (DateTimeParseException e) {
-            if (raw.indexOf(' ') >= 0 && parses(raw.replace(' ', '+'))) {
+            if (!pathSegment && raw.indexOf(' ') >= 0 && parses(raw.replace(' ', '+'))) {
                 throw new ProblemException(400, ProblemType.INVALID_REQUEST,
                         "query parameter '" + name + "' has a space where the offset's '+' belongs: in a query "
                                 + "string '+' means a space. Send %2B instead of + (for example "
                                 + "2026-11-26T14:00:00%2B01:00), or use Z.");
             }
+            String where = pathSegment ? "path segment '" + name + "'" : "query parameter '" + name + "'";
             throw new ProblemException(400, ProblemType.INVALID_REQUEST,
-                    "query parameter '" + name + "' must be an ISO-8601 instant with an offset, for example "
+                    where + " must be an ISO-8601 instant with an offset, for example "
                             + "2026-11-26T14:00:00Z or 2026-11-26T15:00:00+01:00");
         }
+    }
+
+    /** Public entry for query parameters, kept for callers that pass a bare name. */
+    static Instant parseInstant(String name, String raw) {
+        return parseInstant(name, raw, false);
     }
 
     /** The {@code limit} parameter: an integer from 1 to 1000, default 100. */
