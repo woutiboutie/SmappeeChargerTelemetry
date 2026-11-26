@@ -47,7 +47,7 @@
     <testcontainers.version>1.21.4</testcontainers.version>
     <mysql.connector.version>9.7.0</mysql.connector.version>
     <hikari.version>6.3.3</hikari.version>
-    <jersey.common.version>2.25.1</jersey.common.version>
+    <jersey.common.version>2.35</jersey.common.version>
   </properties>
 
   <dependencyManagement>

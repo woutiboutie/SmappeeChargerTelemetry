@@ -3,6 +3,8 @@ package telemetry.rest;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.stream.Collectors;
 
 import javax.ws.rs.Consumes;
 import javax.ws.rs.POST;
@@ -24,10 +26,16 @@ import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsResource;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import telemetry.api.BatchTooLargeException;
 import telemetry.api.IngestRequest;
 import telemetry.api.IngestResult;
 import telemetry.api.IngestService;
+import telemetry.api.InvalidRequestException;
+import telemetry.api.InvalidSamplesException;
+import telemetry.api.UnknownChargerException;
 
 /**
  * {@code POST /api/v1/chargers/{chargerId}/samples}: one push, one batch (ADR 0004). The resource checks the
@@ -54,6 +62,11 @@ public class SampleIngestResource {
 
     static final long DEFAULT_MAX_BODY_BYTES = 1_048_576L;
 
+    /** Raw payload characters written to the DEBUG log of a rejected push (ADR 0004). */
+    static final int PAYLOAD_PREVIEW_CHARS = 512;
+
+    private static final Logger LOG = LoggerFactory.getLogger(SampleIngestResource.class);
+
     @Reference
     volatile IngestService ingestService;
 
@@ -73,15 +86,70 @@ public class SampleIngestResource {
     @Produces(MediaType.APPLICATION_JSON)
     public Response ingest(@PathParam("chargerId") String chargerId, @Context HttpHeaders headers,
                            InputStream body) throws IOException {
-        requireJson(headers);
-        if (!RequestParams.isValidChargerId(chargerId)) {
-            throw new ProblemException(400, ProblemType.INVALID_REQUEST,
-                    "chargerId must match ^[A-Za-z0-9._-]{1,64}$");
+        byte[] bytes = null;
+        try {
+            requireJson(headers);
+            if (!RequestParams.isValidChargerId(chargerId)) {
+                throw new ProblemException(400, ProblemType.INVALID_REQUEST,
+                        "chargerId must match ^[A-Za-z0-9._-]{1,64}$");
+            }
+            bytes = readLimited(body, maxBodyBytes);
+            IngestBodyParser.Parsed parsed = IngestBodyParser.parse(bytes);
+            IngestResult result = ingestService.ingest(
+                    new IngestRequest(chargerId, parsed.charger(), parsed.samples()));
+            return Response.ok(Bodies.IngestBody.of(result)).build();
+        } catch (RuntimeException e) {
+            logRejection(chargerId, bytes, e);
+            throw e;
         }
-        byte[] bytes = readLimited(body, maxBodyBytes);
-        IngestBodyParser.Parsed parsed = IngestBodyParser.parse(bytes);
-        IngestResult result = ingestService.ingest(new IngestRequest(chargerId, parsed.charger(), parsed.samples()));
-        return Response.ok(Bodies.IngestBody.of(result)).build();
+    }
+
+    /**
+     * Logs a rejected push with charger id, request size, status and reason codes (ADR 0004). The raw payload
+     * goes to DEBUG only, truncated. Failures that are not rejections (503, unexpected) are logged elsewhere.
+     */
+    void logRejection(String chargerId, byte[] bytes, RuntimeException e) {
+        int status;
+        String reasons;
+        if (e instanceof ProblemException p) {
+            status = p.getStatus();
+            reasons = p.getType().name();
+        } else if (e instanceof InvalidSamplesException s) {
+            status = 422;
+            reasons = s.getErrors().stream().map(err -> err.code().name()).distinct()
+                    .collect(Collectors.joining(","));
+        } else if (e instanceof InvalidRequestException) {
+            status = 400;
+            reasons = "INVALID_REQUEST";
+        } else if (e instanceof BatchTooLargeException) {
+            status = 413;
+            reasons = "BATCH_TOO_LARGE";
+        } else if (e instanceof UnknownChargerException) {
+            status = 404;
+            reasons = "UNKNOWN_CHARGER";
+        } else {
+            return;
+        }
+        String size = bytes == null ? "unread (limit " + maxBodyBytes + ")" : String.valueOf(bytes.length);
+        LOG.info("Rejected push chargerId={} sizeBytes={} status={} reasons={} detail={}",
+                loggableId(chargerId), size, status, reasons, e.getMessage());
+        if (bytes != null && LOG.isDebugEnabled()) {
+            String text = new String(bytes, 0, Math.min(bytes.length, PAYLOAD_PREVIEW_CHARS * 4),
+                    StandardCharsets.UTF_8);
+            String preview = text.length() > PAYLOAD_PREVIEW_CHARS
+                    ? text.substring(0, PAYLOAD_PREVIEW_CHARS) + "..." : text;
+            LOG.debug("Rejected push chargerId={} payload(truncated)={}", loggableId(chargerId),
+                    preview.replaceAll("[\\p{Cntrl}]", "?"));
+        }
+    }
+
+    /** Ids come from the client: keep only the safe characters so a log line cannot be forged. */
+    static String loggableId(String chargerId) {
+        if (chargerId == null) {
+            return "null";
+        }
+        String safe = chargerId.replaceAll("[^A-Za-z0-9._-]", "?");
+        return safe.length() > 64 ? safe.substring(0, 64) + "..." : safe;
     }
 
     /** {@code 415} unless the body is declared as {@code application/json}. */

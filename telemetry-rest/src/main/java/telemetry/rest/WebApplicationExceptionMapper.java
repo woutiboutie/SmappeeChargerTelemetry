@@ -7,12 +7,12 @@ import javax.ws.rs.ext.ExceptionMapper;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsExtension;
-import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsExtensionSelect;
+import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsApplicationSelect;
 import javax.ws.rs.WebApplicationException;
 
 /** Maps JAX-RS runtime errors (unknown path, wrong method, unsupported type) to problem+json, keeping their status. */
 @JaxrsExtension
-@JaxrsExtensionSelect(RestApplication.SELECT)
+@JaxrsApplicationSelect(RestApplication.SELECT)
 @Component(service = ExceptionMapper.class)
 public class WebApplicationExceptionMapper implements ExceptionMapper<WebApplicationException> {
 

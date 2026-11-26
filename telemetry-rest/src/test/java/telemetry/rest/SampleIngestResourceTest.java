@@ -150,4 +150,20 @@ class SampleIngestResourceTest {
         verify(ingest).ingest(captor.capture());
         assertThat(captor.getValue().samples().get(0)).isEqualTo(java.util.Map.of("energyWh", "abc"));
     }
+
+    @Test
+    void rejectedPushIsRethrownUnchangedAfterBeingLogged() {
+        assertThatThrownBy(() -> resource.ingest("bad id!", jsonHeaders(), body(PUSH)))
+                .isInstanceOf(ProblemException.class)
+                .satisfies(e -> assertThat(((ProblemException) e).getStatus()).isEqualTo(400));
+        verifyNoInteractions(ingest);
+    }
+
+    @Test
+    void logsOnlyTheSafeCharactersOfAnId() {
+        assertThat(SampleIngestResource.loggableId("ok-1.2_x")).isEqualTo("ok-1.2_x");
+        assertThat(SampleIngestResource.loggableId("a\r\nFORGED line")).isEqualTo("a??FORGED?line");
+        assertThat(SampleIngestResource.loggableId(null)).isEqualTo("null");
+        assertThat(SampleIngestResource.loggableId("x".repeat(100))).hasSize(67).endsWith("...");
+    }
 }

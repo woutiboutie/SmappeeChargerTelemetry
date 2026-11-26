@@ -7,12 +7,12 @@ import javax.ws.rs.ext.ExceptionMapper;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsExtension;
-import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsExtensionSelect;
+import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsApplicationSelect;
 import telemetry.api.BatchTooLargeException;
 
 /** Maps {@code BatchTooLargeException} to {@code 413}. */
 @JaxrsExtension
-@JaxrsExtensionSelect(RestApplication.SELECT)
+@JaxrsApplicationSelect(RestApplication.SELECT)
 @Component(service = ExceptionMapper.class)
 public class BatchTooLargeExceptionMapper implements ExceptionMapper<BatchTooLargeException> {
 

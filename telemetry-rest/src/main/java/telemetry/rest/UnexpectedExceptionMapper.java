@@ -7,7 +7,7 @@ import javax.ws.rs.ext.ExceptionMapper;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsExtension;
-import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsExtensionSelect;
+import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsApplicationSelect;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,7 +16,7 @@ import org.slf4j.LoggerFactory;
  * logged under that id and never sent to the client (ADR 0011).
  */
 @JaxrsExtension
-@JaxrsExtensionSelect(RestApplication.SELECT)
+@JaxrsApplicationSelect(RestApplication.SELECT)
 @Component(service = ExceptionMapper.class)
 public class UnexpectedExceptionMapper implements ExceptionMapper<Throwable> {
 

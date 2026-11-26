@@ -7,11 +7,11 @@ import javax.ws.rs.ext.ExceptionMapper;
 
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsExtension;
-import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsExtensionSelect;
+import org.osgi.service.jaxrs.whiteboard.propertytypes.JaxrsApplicationSelect;
 
 /** Maps the adapter's own problems (bad body, bad parameter, body too large) to problem+json. */
 @JaxrsExtension
-@JaxrsExtensionSelect(RestApplication.SELECT)
+@JaxrsApplicationSelect(RestApplication.SELECT)
 @Component(service = ExceptionMapper.class)
 public class ProblemExceptionMapper implements ExceptionMapper<ProblemException> {
 
