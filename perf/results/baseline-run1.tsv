@@ -1,0 +1,32 @@
+stage	endpoint	count	errors	rps	p50	p95	p99	max	mean	stage_rps	stage_samples_per_sec
+ingest-live c=16	*	68041	0	2268.03						2268.03	2268.03
+ingest-live c=16	POST samples	68041	0	2268.03	6.80	10.28	13.11	58.97	7.05		
+ingest-live c=64	*	74518	0	2483.92						2483.92	2483.92
+ingest-live c=64	POST samples	74518	0	2483.92	25.00	46.17	62.42	180.28	25.76		
+ingest-backlog c=16 batch=100	*	25789	0	859.49						859.49	85948.94
+ingest-backlog c=16 batch=100	POST samples x100	25789	0	859.49	17.82	27.96	35.64	99.99	18.55		
+read-mix c=16	*	98512	0	3283.73						3283.73	0.00
+read-mix c=16	GET batches	6866	0	228.87	1.95	5.42	8.42	19.14	2.36		
+read-mix c=16	GET chargers	4927	0	164.23	1.64	4.65	7.46	18.50	2.02		
+read-mix c=16	GET energy 7d	14889	0	496.30	13.08	18.15	21.20	42.10	13.45		
+read-mix c=16	GET history	7938	0	264.60	2.38	6.45	9.43	53.69	2.88		
+read-mix c=16	GET latest	29614	0	987.13	3.52	7.88	11.14	40.28	4.00		
+read-mix c=16	GET reading	19597	0	653.23	1.91	5.46	8.38	15.92	2.35		
+read-mix c=16	GET series 1d	14681	0	489.37	4.05	7.89	10.61	34.60	4.48		
+read-mix c=64	*	101113	0	3370.19						3370.19	0.00
+read-mix c=64	GET batches	6988	0	232.92	12.35	39.05	56.33	135.40	14.94		
+read-mix c=64	GET chargers	5043	0	168.09	9.44	29.22	41.18	73.20	11.13		
+read-mix c=64	GET energy 7d	15213	0	507.06	23.84	50.20	66.88	148.29	26.36		
+read-mix c=64	GET history	8197	0	273.21	15.13	45.19	62.58	101.05	18.08		
+read-mix c=64	GET latest	30294	0	1009.73	17.97	51.27	70.97	148.57	21.39		
+read-mix c=64	GET reading	20305	0	676.79	12.37	38.55	54.50	106.90	14.82		
+read-mix c=64	GET series 1d	15073	0	502.40	14.73	41.89	57.85	116.27	17.29		
+mixed ingest c=32 + read c=32	*	84474	0	2815.69						2815.69	1512.04
+mixed ingest c=32 + read c=32	GET batches	2719	0	90.63	16.02	51.62	74.36	123.71	20.30		
+mixed ingest c=32 + read c=32	GET chargers	1957	0	65.23	13.27	42.87	60.74	81.54	17.01		
+mixed ingest c=32 + read c=32	GET energy 7d	5915	0	197.16	25.42	59.98	83.99	143.41	28.87		
+mixed ingest c=32 + read c=32	GET history	3098	0	103.26	21.40	59.15	79.81	198.15	24.62		
+mixed ingest c=32 + read c=32	GET latest	11617	0	387.22	23.54	67.82	96.37	200.18	28.26		
+mixed ingest c=32 + read c=32	GET reading	7882	0	262.72	16.76	50.92	72.83	158.88	20.57		
+mixed ingest c=32 + read c=32	GET series 1d	5923	0	197.43	18.89	54.31	76.94	140.03	22.62		
+mixed ingest c=32 + read c=32	POST samples	45363	0	1512.04	17.96	46.96	65.90	151.33	21.16		

@@ -256,6 +256,41 @@ class JdbcSampleStoreIT {
         });
     }
 
+    @Test
+    void nearestWithEnergyPagesPastAnIntervalWithMoreRevisionsThanAPage() {
+        String charger = MysqlContainerSupport.newChargerId("nrev");
+        // Energy at 00:00 and 02:45. Between them, without energy in the belief: 00:05 and 02:40 with 40 revisions
+        // each (older ones carry energy, the belief does not), and 30 single-revision intervals 00:10..02:35.
+        // The search pages are 4, then 32 index entries, so in both directions a 32-entry page holds the 30 single
+        // intervals and is cut inside the next 40-revision interval, which must still be judged by its belief.
+        List<Sample> samples = new ArrayList<>();
+        long[] seq = {0};
+        samples.add(sample(at(0, 0), ++seq[0], 1_000L));
+        addRevisionsWithoutEnergyInBelief(samples, at(0, 5), seq);
+        for (int i = 0; i < 30; i++) {
+            samples.add(sample(at(0, 10).plus(Duration.ofMinutes(5L * i)), ++seq[0], null, "20.00"));
+        }
+        addRevisionsWithoutEnergyInBelief(samples, at(2, 40), seq);
+        samples.add(sample(at(2, 45), ++seq[0], 2_000L));
+        push(charger, samples, 0);
+
+        store.inChargerTransaction(charger, tx -> {
+            assertThat(tx.nearestEarlierWithEnergy(at(2, 45))).hasValueSatisfying(r ->
+                    assertThat(r.intervalStart()).isEqualTo(at(0, 0)));
+            assertThat(tx.nearestLaterWithEnergy(at(0, 0))).hasValueSatisfying(r ->
+                    assertThat(r.intervalStart()).isEqualTo(at(2, 45)));
+            return null;
+        });
+    }
+
+    /** 40 revisions of one interval: 39 with energy, then the belief (highest sequence) without. */
+    private static void addRevisionsWithoutEnergyInBelief(List<Sample> samples, Instant interval, long[] seq) {
+        for (int i = 0; i < 39; i++) {
+            samples.add(sample(interval, ++seq[0], 1_500L));
+        }
+        samples.add(sample(interval, ++seq[0], null, "20.00"));
+    }
+
     // ---------------------------------------------------------------- transaction behaviour
 
     @Test
@@ -333,6 +368,45 @@ class JdbcSampleStoreIT {
                 }
                 return null;
             });
+        }
+    }
+
+    /**
+     * The runtime pool uses {@code useLocalSessionState=true} and a READ COMMITTED default (telemetry-config.json):
+     * the driver then skips statements it believes are no-ops. The server, not the driver's local copy, must still
+     * see READ COMMITTED with autocommit off inside the unit of work, and autocommit back on afterwards; whether the
+     * connection starts at the pool default or at the server default.
+     */
+    @Test
+    void unitOfWorkIsolationHoldsOnTheServerWithLocalSessionState() throws SQLException {
+        for (int startIsolation : new int[] {Connection.TRANSACTION_READ_COMMITTED,
+                Connection.TRANSACTION_REPEATABLE_READ}) {
+            String charger = MysqlContainerSupport.newChargerId("lss");
+            try (Connection real = MysqlContainerSupport
+                    .dataSource("rewriteBatchedStatements=true&useLocalSessionState=true").getConnection()) {
+                real.setTransactionIsolation(startIsolation);
+                JdbcSampleStore onOneConnection = new JdbcSampleStore();
+                MysqlContainerSupport.injectDataSource(onOneConnection,
+                        FaultInjectingDataSource.sharingOneConnection(real));
+                onOneConnection.inChargerTransaction(charger, tx -> {
+                    assertThat(serverSession(real)).isEqualTo("READ-COMMITTED/0");
+                    return null;
+                });
+                String expectedAfter = (startIsolation == Connection.TRANSACTION_READ_COMMITTED
+                        ? "READ-COMMITTED" : "REPEATABLE-READ") + "/1";
+                assertThat(serverSession(real)).isEqualTo(expectedAfter);
+            }
+        }
+    }
+
+    private static String serverSession(Connection connection) {
+        try (Statement statement = connection.createStatement();
+                ResultSet rs = statement.executeQuery(
+                        "SELECT @@SESSION.transaction_isolation, @@SESSION.autocommit")) {
+            assertThat(rs.next()).isTrue();
+            return rs.getString(1) + "/" + rs.getInt(2);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
         }
     }
 

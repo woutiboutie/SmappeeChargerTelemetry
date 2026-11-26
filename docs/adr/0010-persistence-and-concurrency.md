@@ -14,8 +14,9 @@
 ## Decision
 
 **Engine and schema**
-- MySQL 8.4 LTS, InnoDB, `utf8mb4`. Ingest transactions run at **`READ COMMITTED`** (see below); reads use
-  the default `REPEATABLE READ`.
+- MySQL 8.4 LTS, InnoDB, `utf8mb4`. Ingest transactions run at **`READ COMMITTED`** (see below). The pool's
+  default is also `READ COMMITTED` (`hikari.transactionIsolation`), so reads run at it too; each read is a single
+  autocommit statement, so this sees the same data as `REPEATABLE READ` would.
 - Schema in `db/init/001-schema.sql`, run by the MySQL image's `docker-entrypoint-initdb.d` on first start.
   No seed data: chargers register themselves with their first push (ADR 0013).
 - Tables: `charger`, `ingest_batch`, `sample_revision` (ADR 0001, 0002), with foreign keys.
@@ -44,7 +45,9 @@ CREATE TABLE charger (
 
 ```sql
 -- connection.setTransactionIsolation(TRANSACTION_READ_COMMITTED); setAutoCommit(false)
---   (HikariCP restores both when the connection goes back to the pool)
+--   (the store restores both before the connection goes back to the pool; the pool default is already
+--   READ COMMITTED and the driver tracks session state locally (useLocalSessionState), so the isolation
+--   calls cost no round trip; only SET autocommit=0 and =1 reach the server; see perf/REPORT.md)
 -- innodb_lock_wait_timeout = 5 for all pooled connections: JDBC URL
 --   sessionVariables=innodb_lock_wait_timeout=5
 INSERT INTO charger (id, created_at)
