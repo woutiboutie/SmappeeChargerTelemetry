@@ -26,6 +26,10 @@ final class SampleValidator {
     /** Half an interval: timestamps at or after the midpoint round up (half-up, ADR 0006). */
     private static final long HALF_INTERVAL_SECONDS = Intervals.LENGTH.getSeconds() / 2;
     private static final long INTERVAL_SECONDS = Intervals.LENGTH.getSeconds();
+    /** Bounds checked on the raw value, wide enough that rounding cannot move a value into the physical range. */
+    private static final BigDecimal LOOSE_TEMPERATURE_MIN = new BigDecimal("-274");
+    private static final BigDecimal LOOSE_TEMPERATURE_MAX = new BigDecimal("1001");
+    private static final BigDecimal ZERO_TEMPERATURE = new BigDecimal("0.00");
 
     private SampleValidator() {
     }
@@ -89,13 +93,20 @@ final class SampleValidator {
         Object rawTemperature = fields.get("temperatureC");
         BigDecimal temperature = null;
         if (rawTemperature != null) {
-            temperature = toTemperature(rawTemperature);
-            if (temperature == null) {
+            BigDecimal decimal = toDecimal(rawTemperature);
+            if (decimal == null) {
                 errors.add(error(index, "temperatureC", ValidationCode.INVALID_TYPE, "temperatureC must be a number"));
-            } else if (temperature.compareTo(ValidationSettings.PHYSICAL_TEMPERATURE_MIN) < 0
-                    || temperature.compareTo(ValidationSettings.PHYSICAL_TEMPERATURE_MAX) > 0) {
+            } else if (decimal.compareTo(LOOSE_TEMPERATURE_MIN) < 0 || decimal.compareTo(LOOSE_TEMPERATURE_MAX) > 0) {
+                // far outside the physical range: rejected on the raw value, before any rounding work
                 errors.add(error(index, "temperatureC", ValidationCode.TEMPERATURE_NOT_PHYSICAL,
                         "outside -273.15 .. 1000 C"));
+            } else {
+                temperature = roundTemperature(decimal);
+                if (temperature.compareTo(ValidationSettings.PHYSICAL_TEMPERATURE_MIN) < 0
+                        || temperature.compareTo(ValidationSettings.PHYSICAL_TEMPERATURE_MAX) > 0) {
+                    errors.add(error(index, "temperatureC", ValidationCode.TEMPERATURE_NOT_PHYSICAL,
+                            "outside -273.15 .. 1000 C"));
+                }
             }
         }
 
@@ -178,27 +189,36 @@ final class SampleValidator {
         return null;
     }
 
-    /** A JSON number as a temperature with scale 2, half-up (ADR 0002), or null when it is not a finite number. */
-    static BigDecimal toTemperature(Object value) {
-        BigDecimal decimal;
+    /** The exact decimal value of a JSON number, or null when it is not a finite number. */
+    static BigDecimal toDecimal(Object value) {
         if (value instanceof BigDecimal bd) {
-            decimal = bd;
-        } else if (value instanceof BigInteger bi) {
-            decimal = new BigDecimal(bi);
-        } else if (value instanceof Double || value instanceof Float) {
+            return bd;
+        }
+        if (value instanceof BigInteger bi) {
+            return new BigDecimal(bi);
+        }
+        if (value instanceof Double || value instanceof Float) {
             double d = ((Number) value).doubleValue();
-            if (!Double.isFinite(d)) {
-                return null;
-            }
-            decimal = BigDecimal.valueOf(d);
-        } else if (value instanceof Number number) {
+            return Double.isFinite(d) ? BigDecimal.valueOf(d) : null;
+        }
+        if (value instanceof Number number) {
             try {
-                decimal = new BigDecimal(number.toString());
+                return new BigDecimal(number.toString());
             } catch (NumberFormatException e) {
                 return null;
             }
-        } else {
-            return null;
+        }
+        return null;
+    }
+
+    /**
+     * Rounds a temperature to scale 2, half-up (ADR 0002). Magnitudes below 0.001 round to 0.00 and are returned
+     * directly: rescaling a value with an extreme exponent (for example 1E-100000000) would otherwise cost time
+     * proportional to the exponent, a denial of service through a single short JSON literal.
+     */
+    static BigDecimal roundTemperature(BigDecimal decimal) {
+        if (decimal.precision() - decimal.scale() - 1 < -3) {
+            return ZERO_TEMPERATURE;
         }
         return decimal.setScale(2, RoundingMode.HALF_UP);
     }

@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import telemetry.api.Sample;
 import telemetry.api.SampleError;
 import telemetry.api.ValidationCode;
@@ -235,5 +236,47 @@ class SampleValidatorTest {
         m.put("energyWh", "x");
         // only the type errors, no FUTURE/TOO_OLD for an unusable timestamp and no NO_MEASUREMENT
         assertThat(codes(validate(m))).containsExactly(ValidationCode.INVALID_TYPE, ValidationCode.INVALID_TYPE);
+    }
+
+    @Test
+    @Timeout(value = 1)
+    void extremeExponentTemperatureIsRoundedWithoutRescalingAndRejectedWhenHot() {
+        Map<String, Object> tiny = valid();
+        tiny.put("temperatureC", new BigDecimal("1e-100000000"));
+        Map<String, Object> negativeTiny = valid();
+        negativeTiny.put("temperatureC", new BigDecimal("-1e-100000000"));
+        Map<String, Object> huge = valid();
+        huge.put("temperatureC", new BigDecimal("1e100000000"));
+        Map<String, Object> hugeNegative = valid();
+        hugeNegative.put("temperatureC", new BigDecimal("-1e100000000"));
+
+        SampleValidator.ValidationResult tinyResult = validate(tiny);
+        assertThat(tinyResult.errors()).isEmpty();
+        assertThat(tinyResult.samples().get(0).temperatureC()).isEqualByComparingTo("0.00");
+        assertThat(tinyResult.samples().get(0).temperatureC().scale()).isEqualTo(2);
+        assertThat(validate(negativeTiny).errors()).isEmpty();
+        assertThat(codes(validate(huge))).containsExactly(ValidationCode.TEMPERATURE_NOT_PHYSICAL);
+        assertThat(codes(validate(hugeNegative))).containsExactly(ValidationCode.TEMPERATURE_NOT_PHYSICAL);
+    }
+
+    @Test
+    @Timeout(value = 1)
+    void temperatureRoundingEdgesStayExact() {
+        Map<String, Object> justBelowHalfCent = valid();
+        justBelowHalfCent.put("temperatureC", new BigDecimal("0.004"));
+        Map<String, Object> halfCent = valid();
+        halfCent.put("temperatureC", new BigDecimal("0.005"));
+        Map<String, Object> roundsUpToLimit = valid();
+        roundsUpToLimit.put("temperatureC", new BigDecimal("1000.004"));
+        Map<String, Object> roundsDownBelowLimit = valid();
+        roundsDownBelowLimit.put("temperatureC", new BigDecimal("1000.001"));
+        Map<String, Object> beyondLimit = valid();
+        beyondLimit.put("temperatureC", new BigDecimal("1000.01"));
+
+        assertThat(validate(justBelowHalfCent).samples().get(0).temperatureC()).isEqualByComparingTo("0.00");
+        assertThat(validate(halfCent).samples().get(0).temperatureC()).isEqualByComparingTo("0.01");
+        assertThat(validate(roundsUpToLimit).errors()).isEmpty();
+        assertThat(validate(roundsDownBelowLimit).errors()).isEmpty();
+        assertThat(codes(validate(beyondLimit))).containsExactly(ValidationCode.TEMPERATURE_NOT_PHYSICAL);
     }
 }
