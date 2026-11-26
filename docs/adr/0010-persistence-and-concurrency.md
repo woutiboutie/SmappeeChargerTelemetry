@@ -44,7 +44,9 @@ CREATE TABLE charger (
 
 ```sql
 -- connection.setTransactionIsolation(TRANSACTION_READ_COMMITTED); setAutoCommit(false)
---   (HikariCP restores both when the connection goes back to the pool)
+--   (HikariCP restores both when the connection goes back to the pool; the pool default is already
+--   READ COMMITTED and the driver tracks session state locally (useLocalSessionState), so neither
+--   costs a database round trip; see perf/REPORT.md)
 -- innodb_lock_wait_timeout = 5 for all pooled connections: JDBC URL
 --   sessionVariables=innodb_lock_wait_timeout=5
 INSERT INTO charger (id, created_at)

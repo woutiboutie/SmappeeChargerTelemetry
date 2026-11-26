@@ -242,3 +242,4 @@ Short version (details, prompts and the per-part plans in [docs/plans](docs/plan
 - [Architecture decision records](docs/adr/README.md): one decision each, ADRs 0001 to 0013
 - [Architecture review](docs/reviews/2026-11-26-architecture-review.md): pitfalls found before implementation
 - [Plans and AI workflow](docs/plans/README.md): prompts, corrections and the implement → review plans
+- [Stress test](perf/README.md) and its [report](perf/REPORT.md): baseline, quick wins, before/after numbers

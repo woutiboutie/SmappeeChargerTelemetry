@@ -256,6 +256,29 @@ class JdbcSampleStoreIT {
         });
     }
 
+    @Test
+    void nearestWithEnergyPagesPastAnIntervalWithMoreRevisionsThanAPage() {
+        String charger = MysqlContainerSupport.newChargerId("nrev");
+        // 00:05 has 40 revisions (more index entries than any search page). The older ones carry energy, but the
+        // belief (highest sequence) does not, so the search has to skip 00:05 entirely.
+        List<Sample> samples = new ArrayList<>();
+        samples.add(sample(at(0, 0), 1, 1_000L));
+        for (int seq = 2; seq <= 40; seq++) {
+            samples.add(sample(at(0, 5), seq, 1_500L));
+        }
+        samples.add(sample(at(0, 5), 41, null, "20.00"));
+        samples.add(sample(at(0, 10), 100, 2_000L));
+        push(charger, samples, 0);
+
+        store.inChargerTransaction(charger, tx -> {
+            assertThat(tx.nearestEarlierWithEnergy(at(0, 10))).hasValueSatisfying(r ->
+                    assertThat(r.intervalStart()).isEqualTo(at(0, 0)));
+            assertThat(tx.nearestLaterWithEnergy(at(0, 0))).hasValueSatisfying(r ->
+                    assertThat(r.intervalStart()).isEqualTo(at(0, 10)));
+            return null;
+        });
+    }
+
     // ---------------------------------------------------------------- transaction behaviour
 
     @Test

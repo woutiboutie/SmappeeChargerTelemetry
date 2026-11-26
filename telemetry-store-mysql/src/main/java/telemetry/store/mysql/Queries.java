@@ -10,9 +10,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import telemetry.api.IngestBatch;
 import telemetry.api.Reading;
 import telemetry.api.Revision;
@@ -23,7 +25,13 @@ import telemetry.api.Revision;
  */
 final class Queries {
 
-    /** Intervals examined per round when searching the nearest interval with energy (ADR 0005). */
+    /**
+     * Index entries read in the first round of the nearest-interval search. Usually the adjacent interval has energy,
+     * so a small first round keeps the common case to a few rows.
+     */
+    static final int NEAREST_FIRST_PAGE = 4;
+
+    /** Index entries read per further round when searching the nearest interval with energy (ADR 0005). */
     static final int NEAREST_PAGE = 32;
 
     private Queries() {
@@ -169,13 +177,16 @@ final class Queries {
 
     /**
      * The nearest interval strictly before (or after) {@code cursor} whose current belief has energy. The search walks
-     * the charger's intervals in pages of {@link #NEAREST_PAGE}, so it reads only as far as it needs.
+     * the charger's intervals in pages ({@link #NEAREST_FIRST_PAGE}, then {@link #NEAREST_PAGE}), so it reads only as
+     * far as it needs.
      */
     static Optional<Reading> nearestWithEnergy(Connection connection, String chargerId, Instant cursor, boolean earlier)
             throws SQLException {
         Instant position = cursor;
+        int pageSize = NEAREST_FIRST_PAGE;
         while (true) {
-            List<Instant> page = distinctIntervals(connection, chargerId, position, earlier, NEAREST_PAGE);
+            List<Instant> page = distinctIntervals(connection, chargerId, position, earlier, pageSize);
+            pageSize = NEAREST_PAGE;
             if (page.isEmpty()) {
                 return Optional.empty();
             }
@@ -190,13 +201,23 @@ final class Queries {
         }
     }
 
-    /** Intervals with at least one revision, nearest first, strictly before or after {@code from}. */
+    /**
+     * Intervals with at least one revision, nearest first, strictly before or after {@code from}, taken from at most
+     * {@code limit} index entries.
+     *
+     * <p>Deduplicated here rather than with {@code DISTINCT}: with {@code DISTINCT}, MySQL collects the charger's whole
+     * history in a temporary table before applying the {@code LIMIT}, which makes every push O(history). The index hint
+     * keeps the plan an ordered range scan on {@code ix_belief} even when the row estimates are stale (the optimizer
+     * otherwise picks {@code ix_latest} and sorts the history). Revisions of one interval are adjacent in that order, so
+     * the result can hold fewer than {@code limit} intervals; only an empty result means there is nothing further.
+     */
     private static List<Instant> distinctIntervals(Connection connection, String chargerId, Instant from,
                                                    boolean earlier, int limit) throws SQLException {
-        String sql = "SELECT DISTINCT interval_start FROM sample_revision WHERE charger_id = ? AND interval_start "
+        String sql = "SELECT interval_start FROM sample_revision FORCE INDEX (ix_belief)"
+                + " WHERE charger_id = ? AND interval_start "
                 + (earlier ? "< ? ORDER BY interval_start DESC" : "> ? ORDER BY interval_start ASC")
                 + " LIMIT ?";
-        List<Instant> intervals = new ArrayList<>();
+        Set<Instant> intervals = new LinkedHashSet<>();
         try (PreparedStatement statement = Sql.prepare(connection, sql)) {
             statement.setString(1, chargerId);
             Sql.setUtc(statement, 2, from);
@@ -207,7 +228,7 @@ final class Queries {
                 }
             }
         }
-        return intervals;
+        return List.copyOf(intervals);
     }
 
     /** Window-function belief: the first row per interval in (recorded_at, source_seq) descending order. */
