@@ -12,9 +12,9 @@ public @interface ValidationConfig {
             description = "Timestamps further ahead of server time are rejected (FUTURE_TIMESTAMP).")
     long futureToleranceSeconds() default 300L;
 
-    @AttributeDefinition(name = "Maximum sample age (days)",
-            description = "Timestamps older than this are rejected (TIMESTAMP_TOO_OLD).")
-    int maxSampleAgeDays() default 90;
+    @AttributeDefinition(name = "Maximum sample age",
+            description = "ISO-8601 duration. Timestamps older than this are rejected (TIMESTAMP_TOO_OLD).")
+    String maxSampleAge() default "P90D";
 
     @AttributeDefinition(name = "Drift flag threshold (s)",
             description = "A timestamp snapped to the 5-minute grid by more than this is flagged CLOCK_DRIFT.")

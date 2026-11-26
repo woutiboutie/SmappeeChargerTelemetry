@@ -79,14 +79,15 @@ public class IngestServiceImpl implements IngestService {
         try {
             settings = new ValidationSettings(
                     Duration.ofSeconds(config.futureToleranceSeconds()),
-                    Duration.ofDays(config.maxSampleAgeDays()),
+                    Duration.parse(config.maxSampleAge()),
                     Duration.ofSeconds(config.driftFlagSeconds()),
                     BigDecimal.valueOf(config.temperatureMinC()),
                     BigDecimal.valueOf(config.temperatureMaxC()),
                     config.ratedPowerMinW(),
                     config.ratedPowerMaxW(),
                     config.maxBatchSize());
-        } catch (IllegalArgumentException e) {
+        } catch (RuntimeException e) {
+            // IllegalArgumentException from the settings, DateTimeParseException from maxSampleAge
             LOG.warn("Ignoring invalid telemetry.validation configuration, keeping previous settings: {}",
                     e.getMessage());
         }
@@ -158,9 +159,16 @@ public class IngestServiceImpl implements IngestService {
             Reading prev = tx.nearestEarlierWithEnergy(first).orElse(null);
             Reading next = tx.nearestLaterWithEnergy(last).orElse(null);
             BeliefWindow window = BeliefWindow.build(storedInSpan, prev, next, created);
+            // highest sequence so far, starting from the stored one and growing with the batch in request order
+            Long runningMaxSeq = snapshot.maxSourceSeq();
+            Instant runningMaxSeqInterval = snapshot.maxSeqInterval();
             for (BeliefWindow.Candidate candidate : created) {
                 EnumSet<QualityFlag> flags = PlausibilityChecker.check(candidate.sample(), candidate.index(),
-                        rating.effectiveW(), current, snapshot.maxSourceSeq(), snapshot.maxSeqInterval(), window);
+                        rating.effectiveW(), current, runningMaxSeq, runningMaxSeqInterval, window);
+                if (runningMaxSeq == null || candidate.sample().sequence() > runningMaxSeq) {
+                    runningMaxSeq = candidate.sample().sequence();
+                    runningMaxSeqInterval = candidate.sample().intervalStart();
+                }
                 if (rating.invalid()) {
                     flags.add(QualityFlag.RATED_POWER_INVALID);
                 }
@@ -221,7 +229,9 @@ public class IngestServiceImpl implements IngestService {
                     ? flagsByIndex.get(i) : Set.of();
             results.add(new SampleResult(i, sample.intervalStart(), sample.sequence(), outcomes[i], flags));
         }
-        return new BatchOutcome(batchId, recordedAt, counts, results);
+        Integer changedFromW = rating.changed() ? snapshot.registeredRatedPowerW() : null;
+        Integer changedToW = rating.changed() ? rating.registerUpdateW() : null;
+        return new BatchOutcome(batchId, recordedAt, counts, results, changedFromW, changedToW);
     }
 
     private void logSummary(String chargerId, BatchOutcome outcome) {
@@ -231,6 +241,10 @@ public class IngestServiceImpl implements IngestService {
                         chargerId, result.intervalStart(), result.sourceSequence());
             }
         }
+        if (outcome.changedToW() != null) {
+            LOG.info("rated power changed charger={} from={}W to={}W", chargerId, outcome.changedFromW(),
+                    outcome.changedToW());
+        }
         IngestCounts counts = outcome.counts();
         LOG.info("ingest charger={} batch={} samples={} created={} duplicate={} conflict={} flagged={}",
                 chargerId, outcome.batchId(), counts.sampleCount(), counts.created(), counts.duplicate(),
@@ -238,6 +252,7 @@ public class IngestServiceImpl implements IngestService {
     }
 
     /** Result of one committed attempt of the unit of work. */
-    record BatchOutcome(long batchId, Instant recordedAt, IngestCounts counts, List<SampleResult> results) {
+    record BatchOutcome(long batchId, Instant recordedAt, IngestCounts counts, List<SampleResult> results,
+                        Integer changedFromW, Integer changedToW) {
     }
 }
