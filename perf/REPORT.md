@@ -76,8 +76,10 @@ That is 0.03 ms instead of 1.8 ms, and it stays flat as the history grows.
 
 Each ingest transaction calls `getTransactionIsolation`, `setTransactionIsolation(READ_COMMITTED)`,
 `setAutoCommit(false)`, and restores both afterwards (ADR 0010). Connector/J sends each of those to the server, and
-HikariCP adds a `transaction_read_only` check. That makes six extra round trips per push, about 0.2 ms of database
-time and more on the wire.
+a `transaction_read_only` check runs as well. That makes six extra round trips per push, about 0.2 ms of database
+time and more on the wire. Change 2 removes the isolation query and both isolation `SET`s (the driver answers from its
+local copy, and the pool already hands out READ COMMITTED connections); the two `SET autocommit` statements remain,
+because autocommit really changes.
 
 ### 3. Pool size
 
@@ -97,11 +99,11 @@ because `energy_wh` and the other value columns are not in any secondary index.
 
 | # | Change | Where | Risk |
 |---|---|---|---|
-| 1 | Nearest-interval search: no `DISTINCT` (deduplicate in Java; one interval's revisions are adjacent in index order), `FORCE INDEX (ix_belief)`, first page of 4 index entries instead of 32 (usually the adjacent interval has energy) | [Queries.java](../telemetry-store-mysql/src/main/java/telemetry/store/mysql/Queries.java) | Same results. The existing multi-page IT passes, plus a new IT for an interval with more revisions than a page whose belief has no energy |
-| 2 | `useLocalSessionState=true` on the JDBC URL; `hikari.transactionIsolation=TRANSACTION_READ_COMMITTED` | [telemetry-config.json](../telemetry-app/src/main/resources/OSGI-INF/configurator/telemetry-config.json) | Reads now also run at READ COMMITTED. Every read is a single autocommit statement, so they see the same data. The ingest transaction is unchanged |
+| 1 | Nearest-interval search: no `DISTINCT` (deduplicate in Java; one interval's revisions are adjacent in index order), `FORCE INDEX (ix_belief)`, first page of 4 index entries instead of 32 (usually the adjacent interval has energy) | [Queries.java](../telemetry-store-mysql/src/main/java/telemetry/store/mysql/Queries.java) | Same results. The existing multi-page IT passes, plus a new IT where a 32-entry page is cut inside an interval with 40 revisions whose belief has no energy, in both directions. A review compared old and new paging on 3 000 random histories: identical |
+| 2 | `useLocalSessionState=true` on the JDBC URL; `hikari.transactionIsolation=TRANSACTION_READ_COMMITTED` | [telemetry-config.json](../telemetry-app/src/main/resources/OSGI-INF/configurator/telemetry-config.json) | Reads now also run at READ COMMITTED. Every read is a single autocommit statement, so they see the same data. The ingest transaction is unchanged. An IT checks on the server that the unit of work still runs at READ COMMITTED with autocommit off under these settings |
 | 3 | `hikari.maximumPoolSize` 10 → 20 | same file | 20 connections per backend replica; MySQL's default `max_connections` (151) leaves room for 7 replicas. Under a pure heavy-read load, more heavy queries run at once (see below) |
 
-`mvn -B verify` passes: 244 tests, including the MySQL integration tests.
+`mvn -B verify` passes, including the MySQL integration tests. Those use the driver directly, not the runtime pool, so the pool settings themselves were exercised by the stress runs (0 errors in every stage).
 
 ## Results
 

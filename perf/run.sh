@@ -21,9 +21,8 @@ mkdir -p "$OUT"
 if [ -z "${DOCKER_HOST:-}" ] && command -v podman >/dev/null 2>&1; then
   export DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
 fi
-COMPOSE=(docker-compose -p "$PROJECT" -f "$ROOT/docker-compose.yml")
-STATS_CMD=(podman stats)
-command -v podman >/dev/null 2>&1 || STATS_CMD=(docker stats)
+# The override tags the backend image telemetry-backend:perf, so the dev image (telemetry-backend:local) is not replaced.
+COMPOSE=(docker-compose -p "$PROJECT" -f "$ROOT/docker-compose.yml" -f "$ROOT/perf/compose.perf.yml")
 
 cleanup() {
   [ -n "${STATS_PID:-}" ] && kill "$STATS_PID" 2>/dev/null || true
@@ -43,9 +42,13 @@ done
 curl -fsS -o /dev/null http://localhost:8080/api/v1/health
 
 printf 'time_ms\tname\tcpu_ns\tmem\n' > "$OUT/$LABEL-stats.tsv"
+if ! command -v podman >/dev/null 2>&1; then
+  # {{.CPUNano}} is a Podman field; docker stats has no cumulative CPU counter.
+  echo "warning: podman not found, no CPU figures in the report" >&2
+fi
 (
-  while true; do
-    "${STATS_CMD[@]}" --no-stream --format '{{.Name}}\t{{.CPUNano}}\t{{.MemUsage}}' 2>/dev/null \
+  while command -v podman >/dev/null 2>&1; do
+    podman stats --no-stream --format '{{.Name}}\t{{.CPUNano}}\t{{.MemUsage}}' 2>/dev/null \
       | grep "$PROJECT" | sed "s/^/$(python3 -c 'import time; print(int(time.time()*1000))')\t/" \
       >> "$OUT/$LABEL-stats.tsv" || true
     sleep 2

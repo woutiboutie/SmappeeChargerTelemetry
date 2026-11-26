@@ -5,15 +5,16 @@ A closed-loop load test for the REST API, plus the results of the first baseline
 
 ## Run it
 
-Requirements: Java 21, Docker Compose or Podman with `docker-compose`, ports 8080 free (stop the dev stack first).
+Requirements: Java 21, Docker Compose or Podman with `docker-compose`, ports 8080 and 3306 free (stop the dev stack first).
 
 ```sh
 perf/run.sh baseline
 ```
 
-`run.sh` builds the backend image from the working tree and starts MySQL and the backend under a **separate compose
-project** (`telemetry-perf`) with their own volumes, so the dev stack and its data are not touched. The database starts
-empty for every run and is removed afterwards (`down -v`). The simulated chargers are not started.
+`run.sh` builds the backend image from the working tree, tagged `telemetry-backend:perf` so the dev image is left
+alone. It starts MySQL and the backend under a **separate compose project** (`telemetry-perf`) with their own volumes,
+so the dev stack and its data are not touched. The database starts empty for every run and is removed afterwards
+(`down -v`). The simulated chargers are not started.
 
 Results land in `perf/results/`:
 
@@ -21,7 +22,7 @@ Results land in `perf/results/`:
 |---|---|
 | `<label>.md` | Per stage: throughput, latency percentiles and status codes per endpoint |
 | `<label>.tsv` | The same, machine-readable; input for `compare` |
-| `<label>-stats.tsv` | Container CPU and memory, sampled every ~2 s (Podman/Docker stats) |
+| `<label>-stats.tsv` | Container CPU time and memory, sampled every ~2 s (Podman only; without Podman the report has no CPU figures) |
 | `<label>-console.log`, `<label>-backend.log` | Raw output (git-ignored) |
 
 Compare two runs:

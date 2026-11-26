@@ -1,0 +1,5 @@
+# Used by perf/run.sh on top of docker-compose.yml: build the backend under its own tag, so a stress run never
+# replaces the dev stack's telemetry-backend:local image.
+services:
+  backend:
+    image: telemetry-backend:perf

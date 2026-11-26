@@ -75,6 +75,9 @@ public class StressTest {
     }
 
     static void parseOptions(String[] args) {
+        if (args.length % 2 != 0) {
+            throw new IllegalArgumentException("options come in pairs (--key value): " + String.join(" ", args));
+        }
         for (int i = 0; i + 1 < args.length; i += 2) {
             String value = args[i + 1];
             switch (args[i]) {
@@ -88,6 +91,10 @@ public class StressTest {
                 case "--stats" -> statsFile = Path.of(value);
                 default -> throw new IllegalArgumentException("unknown option " + args[i]);
             }
+        }
+        if (seedDays < 2 || seedChargers < 1 || stageSeconds < 1 || warmupSeconds < 0) {
+            throw new IllegalArgumentException("need --seed-days >= 2 (the read mix asks for 1-day series),"
+                    + " --seed-chargers >= 1, --stage-seconds >= 1, --warmup-seconds >= 0");
         }
     }
 
@@ -523,10 +530,17 @@ public class StressTest {
         sb.append("| Stage | Endpoint | req/s before | req/s after | Δ | p50 before | p50 after | p95 before"
                 + " | p95 after | p99 before | p99 after | errors before/after |\n");
         sb.append("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n");
+        for (var entry : after.entrySet()) {
+            if (!before.containsKey(entry.getKey())) {
+                String[] a = entry.getValue();
+                System.err.println("only in " + afterFile + ": " + a[0] + " / " + a[1]);
+            }
+        }
         for (var entry : before.entrySet()) {
             String[] b = entry.getValue();
             String[] a = after.get(entry.getKey());
             if (a == null) {
+                System.err.println("only in " + baselineFile + ": " + b[0] + " / " + b[1]);
                 continue;
             }
             double rb = Double.parseDouble(b[4]);
