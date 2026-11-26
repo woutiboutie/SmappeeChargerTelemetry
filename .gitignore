@@ -1,0 +1,15 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Build output
+target/
+build/
+*.class
+
+# OS
+.DS_Store
+
+# Case brief from Smappee (kept locally, not redistributed)
+Smappee Backend Case.pdf
