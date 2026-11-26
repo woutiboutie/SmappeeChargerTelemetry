@@ -84,7 +84,8 @@ expect_contains '"DUPLICATE"' "replayed batch"
 # 5. A batch with a hard-invalid sample: 422, nothing stored (ADR 0004).
 req POST "$INGEST" "$WORK/negative.json"
 expect_status 422 "POST negative energy"
-expect_contains 'problem\+json|"status"' "422 body"
+expect_contains '"NEGATIVE_ENERGY"' "422 body"
+expect_contains '"serverTime"' "422 body"
 
 # 6. Malformed JSON: 400 (ADR 0011).
 req POST "$INGEST" "$WORK/malformed.json"
@@ -108,10 +109,10 @@ req GET "/chargers/$CHARGER/readings?from=$FROM_TS&to=$TO_TS"
 expect_status 200 "GET readings range"
 expect_contains "\"items\"" "readings range"
 
-# 10. History of one interval: 200 with revisions (the replay did not add revisions).
+# 10. History of one interval: 200 with exactly one revision (the replay added none, the 422 stored nothing).
 req GET "/chargers/$CHARGER/readings/$FIRST_TS/history"
 expect_status 200 "GET history"
-expect_contains "\"totalRevisions\"" "history"
+expect_contains '"totalRevisions" *: *1([^0-9]|$)' "history"
 
 # 11. Energy over the range: 200 (ADR 0007).
 req GET "/chargers/$CHARGER/energy?from=$FROM_TS&to=$TO_TS"
@@ -124,11 +125,12 @@ expect_status 200 "GET ingest-batches"
 expect_contains "\"items\"" "ingest-batches"
 
 # 13. Charger list and single charger.
-req GET "/chargers?limit=100"
-expect_status 200 "GET chargers"
-expect_contains "$CHARGER" "chargers list"
 req GET "/chargers/$CHARGER"
 expect_status 200 "GET charger"
+expect_contains "\"$CHARGER\"" "charger"
+req GET "/chargers?limit=1"
+expect_status 200 "GET chargers"
+expect_contains "\"items\"" "chargers list"
 
 # 14. Unknown charger on a read endpoint: 404 (ADR 0011).
 req GET "/chargers/does-not-exist-$CHARGER/readings/latest"

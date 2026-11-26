@@ -156,6 +156,9 @@ scripts/smoke.sh http://localhost:8080
   `telemetry-app/telemetry-app.bndrun`. Felix framework, SCR, ConfigAdmin with the Configurator (JSON in
   `telemetry-app/src/main/resources/OSGI-INF/configurator/`), Felix HTTP Jetty on port 8080, the Aries JAX-RS
   whiteboard, pax-jdbc with HikariCP and MySQL Connector/J. Run locally with `java -jar telemetry-app/target/telemetry-app.jar`.
+- Outside compose the DataSource settings fall back to `MYSQL_HOST=localhost`, `MYSQL_PORT=3306`,
+  `MYSQL_DATABASE=telemetry`, `MYSQL_USER=telemetry`, `MYSQL_PASSWORD=telemetry`. Override them in the environment.
+  The pool starts even when MySQL is down (`hikari.initializationFailTimeout=-1`) and retries on first use.
 - The `-runbundles` list in the bndrun is recomputed at build time by the bnd resolver.
 
 ## Documentation

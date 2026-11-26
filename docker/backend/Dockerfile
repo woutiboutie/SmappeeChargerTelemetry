@@ -1,8 +1,10 @@
+# syntax=docker/dockerfile:1
 # Build the whole reactor, export the Felix runtime jar, run it on a plain JRE.
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY . .
-RUN mvn -B -DskipTests -pl telemetry-app -am package
+# The Maven repository is a BuildKit/buildah cache mount, so source-only changes do not re-download dependencies.
+RUN --mount=type=cache,target=/root/.m2 mvn -B -DskipTests -pl telemetry-app -am package
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
