@@ -146,6 +146,16 @@ final class InMemoryStore implements SampleStore, ChargerRegistry {
         return revisions.stream().filter(r -> r.chargerId().equals(chargerId)).toList();
     }
 
+    /** Highest sequence the charger has sent so far (bookkeeping of ADR 0002), for assertions. */
+    Long maxSourceSeq(String chargerId) {
+        return chargers.get(chargerId).maxSeq;
+    }
+
+    /** Interval the highest sequence was emitted for, for assertions. */
+    Instant maxSeqInterval(String chargerId) {
+        return chargers.get(chargerId).maxSeqInterval;
+    }
+
     List<IngestBatch> allBatches(String chargerId) {
         return batches.stream().filter(b -> b.chargerId().equals(chargerId)).map(StoredBatch::batch).toList();
     }

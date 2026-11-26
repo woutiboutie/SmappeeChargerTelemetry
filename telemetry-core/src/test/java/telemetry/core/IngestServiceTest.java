@@ -7,8 +7,11 @@ import static telemetry.core.Fixture.DAY1;
 import static telemetry.core.Fixture.DAY2;
 import static telemetry.core.Fixture.sample;
 
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -263,6 +266,118 @@ class IngestServiceTest {
     }
 
     @Test
+    void missingOrAbsurdRatingFallsBackToTheRegisteredRatingAndTheJumpCheckUsesIt() {
+        firstPush();
+        // 4 100 Wh in 5 minutes is far above 22 kW (1 833 Wh per interval): the jump is checked against 22 kW
+        fx.at(at(DAY1, "15:15:04"));
+        IngestResult missing = fx.push(CHARGER, null, sample(at(DAY1, "15:15:03"), 1004, 107_000));
+        assertThat(missing.samples().get(0).flags()).contains(QualityFlag.RATED_POWER_INVALID,
+                QualityFlag.IMPLAUSIBLE_JUMP);
+        assertThat(fx.store.allRevisions(CHARGER)).last()
+                .satisfies(r -> assertThat(r.ratedPowerW()).isEqualTo(22_000));
+
+        fx.at(at(DAY1, "15:20:04"));
+        IngestResult absurd = fx.push(CHARGER, 1_000_000_000, sample(at(DAY1, "15:20:03"), 1005, 108_000));
+        assertThat(absurd.samples().get(0).flags()).contains(QualityFlag.RATED_POWER_INVALID);
+        assertThat(absurd.samples().get(0).flags()).doesNotContain(QualityFlag.IMPLAUSIBLE_JUMP,
+                QualityFlag.RATED_POWER_CHANGED);
+        assertThat(fx.store.allRevisions(CHARGER)).last()
+                .satisfies(r -> assertThat(r.ratedPowerW()).isEqualTo(22_000));
+
+        ChargerInfo info = fx.queries().charger(CHARGER);
+        assertThat(info.ratedPowerW()).isEqualTo(22_000);
+        assertThat(info.ratedPowerChangedAt()).isNull();
+    }
+
+    @Test
+    void jumpCheckIsSkippedWhenNoValidRatingIsKnownYet() {
+        fx.at(at(DAY1, "15:10:04"));
+        IngestResult result = fx.push(CHARGER, null,
+                sample(at(DAY1, "15:00:03"), 1, 100_000),
+                sample(at(DAY1, "15:05:03"), 2, 110_000));
+        assertThat(result.samples().get(1).flags()).contains(QualityFlag.RATED_POWER_INVALID);
+        assertThat(result.samples().get(1).flags()).doesNotContain(QualityFlag.IMPLAUSIBLE_JUMP);
+        assertThat(fx.store.allRevisions(CHARGER)).allSatisfy(r -> assertThat(r.ratedPowerW()).isNull());
+        assertThat(fx.queries().charger(CHARGER).ratedPowerW()).isNull();
+    }
+
+    @Test
+    void modifiedConfigAppliesToTheNextIngestWithoutARestart() {
+        fx.at(at(DAY1, "15:10:04"));
+        IngestServiceImpl service = service();
+        service.modified(config(Map.of("maxBatchSize", 1)));
+        assertThatThrownBy(() -> fx.push(service, CHARGER, 22_000, List.of(
+                sample(at(DAY1, "15:00:03"), 1, 1), sample(at(DAY1, "15:05:03"), 2, 2))))
+                .isInstanceOf(BatchTooLargeException.class);
+
+        service.modified(config(Map.of("maxBatchSize", 2)));
+        IngestResult accepted = fx.push(service, CHARGER, 22_000, List.of(
+                sample(at(DAY1, "15:00:03"), 1, 1), sample(at(DAY1, "15:05:03"), 2, 2)));
+        assertThat(accepted.summary().created()).isEqualTo(2);
+    }
+
+    @Test
+    void modifiedConfigMapsDurationsAndTemperatureBoundsOntoTheValidation() {
+        fx.at(at(DAY1, "15:10:04"));
+        IngestServiceImpl service = service();
+        service.modified(config(Map.of("futureToleranceSeconds", 60L, "temperatureMaxC", 30.0,
+                "maxSampleAge", "P30D")));
+
+        // 116 s ahead: beyond the configured 60 s tolerance
+        assertThatThrownBy(() -> fx.push(service, CHARGER, 22_000,
+                List.of(sample(at(DAY1, "15:12:00"), 1, 1))))
+                .isInstanceOf(InvalidSamplesException.class)
+                .satisfies(e -> assertThat(((InvalidSamplesException) e).getErrors())
+                        .extracting(SampleError::code).containsExactly(ValidationCode.FUTURE_TIMESTAMP));
+
+        // 31 days old: beyond the configured P30D
+        assertThatThrownBy(() -> fx.push(service, CHARGER, 22_000,
+                List.of(sample("2026-10-26T15:00:00Z", 1, 1))))
+                .isInstanceOf(InvalidSamplesException.class)
+                .satisfies(e -> assertThat(((InvalidSamplesException) e).getErrors())
+                        .extracting(SampleError::code).containsExactly(ValidationCode.TIMESTAMP_TOO_OLD));
+
+        // 31.5 C with a 30 C upper bound: stored and flagged
+        IngestResult hot = fx.push(service, CHARGER, 22_000, List.of(sample(at(DAY1, "15:10:03"), 2, 100_000)));
+        assertThat(hot.samples().get(0).flags()).contains(QualityFlag.TEMPERATURE_OUT_OF_RANGE);
+    }
+
+    @Test
+    void invalidConfigIsIgnoredAndThePreviousSettingsStayInForce() {
+        fx.at(at(DAY1, "15:10:04"));
+        IngestServiceImpl service = service();
+        service.modified(config(Map.of("maxBatchSize", 2)));
+
+        // minimum above maximum is an invalid configuration
+        service.modified(config(Map.of("maxBatchSize", 1, "temperatureMinC", 50.0, "temperatureMaxC", 40.0)));
+        // an unparseable duration is an invalid configuration too
+        service.modified(config(Map.of("maxBatchSize", 1, "maxSampleAge", "ninety days")));
+
+        IngestResult result = fx.push(service, CHARGER, 22_000, List.of(
+                sample(at(DAY1, "15:00:03"), 1, 1), sample(at(DAY1, "15:05:03"), 2, 2)));
+        assertThat(result.summary().created()).isEqualTo(2);
+    }
+
+    /** An ingest service on the fixture's store, its clock at the fixture's current server time. */
+    private IngestServiceImpl service() {
+        return new IngestServiceImpl(fx.store, Clock.fixed(fx.serverNow, ZoneOffset.UTC),
+                ValidationSettings.defaults());
+    }
+
+    /** A {@link ValidationConfig} with the given attribute values; every other attribute keeps its default. */
+    private static ValidationConfig config(Map<String, Object> overrides) {
+        return (ValidationConfig) Proxy.newProxyInstance(ValidationConfig.class.getClassLoader(),
+                new Class<?>[] {ValidationConfig.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "annotationType" -> ValidationConfig.class;
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "ValidationConfig(test)";
+                    default -> overrides.containsKey(method.getName())
+                            ? overrides.get(method.getName()) : method.getDefaultValue();
+                });
+    }
+
+    @Test
     void invalidRatingIsFlaggedFallsBackAndRatingCanBeSetLater() {
         fx.at(at(DAY1, "15:10:04"));
         IngestResult noRating = fx.push(CHARGER, null, sample(at(DAY1, "15:00:03"), 1, 100_000));
@@ -373,8 +488,27 @@ class IngestServiceTest {
     void duplicateAndConflictDoNotMoveTheRegisterOrSequenceBookkeeping() {
         firstPush();
         fx.at(at(DAY1, "15:30:04"));
-        fx.push(CHARGER, 22_000, sample(at(DAY1, "15:00:03"), 1001, 999_999));
+        IngestResult result = fx.push(CHARGER, 22_000,
+                sample(at(DAY1, "15:00:03"), 1001, 999_999),
+                sample(at(DAY1, "15:10:03"), 1003, 102_900));
+        assertThat(outcomes(result)).containsExactly(SampleOutcome.CONFLICT, SampleOutcome.DUPLICATE);
         assertThat(fx.store.allRevisions(CHARGER)).hasSize(3);
+        assertThat(fx.store.maxSourceSeq(CHARGER)).isEqualTo(1003L);
+        assertThat(fx.store.maxSeqInterval(CHARGER)).isEqualTo(Instant.parse(at(DAY1, "15:10:00")));
+        assertThat(fx.queries().charger(CHARGER).lastPushAt()).isEqualTo(Instant.parse(at(DAY1, "15:30:04")));
+    }
+
+    @Test
+    void sequenceResetInsideOneBatchIsFlaggedAgainstEarlierSamplesOfTheBatch() {
+        fx.at(at(DAY1, "15:10:04"));
+        IngestResult result = fx.push(CHARGER, 22_000,
+                sample(at(DAY1, "15:05:03"), 50, 100_100),
+                sample(at(DAY1, "15:10:03"), 3, 100_200),
+                sample(at(DAY1, "15:15:03"), 51, 100_300));
+        assertThat(result.samples().get(0).flags()).doesNotContain(QualityFlag.SEQUENCE_RESET);
+        assertThat(result.samples().get(1).flags()).contains(QualityFlag.SEQUENCE_RESET);
+        assertThat(result.samples().get(2).flags()).doesNotContain(QualityFlag.SEQUENCE_RESET);
+        assertThat(fx.store.maxSourceSeq(CHARGER)).isEqualTo(51L);
     }
 
     @Test
