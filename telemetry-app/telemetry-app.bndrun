@@ -30,7 +30,8 @@
     org.apache.felix.http.enable=true,\
     org.apache.felix.log.storeDebug=false,\
     felix.log.level=3,\
-    org.osgi.framework.bootdelegation=sun.*,com.sun.*,javax.xml.*
+    org.osgi.framework.bootdelegation='sun.*,com.sun.*,javax.xml.*',\
+    felix.cm.config.plugins=org.apache.felix.configadmin.plugin.interpolation
 -runbundles: \
 	telemetry.app;version='[0.1.0,0.1.1)',\
 	com.fasterxml.woodstox.woodstox-core;version='[6.4.0,6.4.1)',\

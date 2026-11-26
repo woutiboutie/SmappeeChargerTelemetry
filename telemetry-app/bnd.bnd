@@ -2,3 +2,5 @@ Bundle-SymbolicName: telemetry.app
 Bundle-Name: Charger Telemetry Application
 Bundle-Description: Runtime configuration only: Configurator JSON (telemetry.validation, telemetry.rest, the telemetry DataSource). Versioned with the code.
 Include-Resource: OSGI-INF/configurator=src/main/resources/OSGI-INF/configurator
+# Without this extender requirement the Felix Configurator ignores this bundle and the JSON is never applied (ADR 0009/0010).
+Require-Capability: osgi.extender;filter:="(&(osgi.extender=osgi.configurator)(version>=1.0)(!(version>=2.0)))"

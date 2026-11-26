@@ -15,13 +15,13 @@
   "org.ops4j.datasource~telemetry": {
     "dataSourceName": "telemetry",
     "osgi.jdbc.driver.name": "mysql",
-    "pool": "hikaricp",
-    "url": "jdbc:mysql://$[env:MYSQL_HOST]:$[env:MYSQL_PORT]/$[env:MYSQL_DATABASE]?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&rewriteBatchedStatements=true&sessionVariables=innodb_lock_wait_timeout=5",
-    "user": "$[env:MYSQL_USER]",
-    "password": "$[env:MYSQL_PASSWORD]",
-    "maximumPoolSize": 10,
-    "minimumIdle": 2,
-    "connectionTimeout": 5000,
-    "initializationFailTimeout": -1
+    "pool": "hikari",
+    "url": "jdbc:mysql://$[env:MYSQL_HOST;default=localhost]:$[env:MYSQL_PORT;default=3306]/$[env:MYSQL_DATABASE;default=telemetry]?useSSL=false&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&rewriteBatchedStatements=true&sessionVariables=innodb_lock_wait_timeout=5",
+    "user": "$[env:MYSQL_USER;default=telemetry]",
+    "password": "$[env:MYSQL_PASSWORD;default=telemetry]",
+    "hikari.maximumPoolSize": 10,
+    "hikari.minimumIdle": 2,
+    "hikari.connectionTimeout": 5000,
+    "hikari.initializationFailTimeout": -1
   }
 }
