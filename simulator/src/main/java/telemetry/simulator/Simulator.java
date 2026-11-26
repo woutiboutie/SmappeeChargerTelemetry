@@ -1,5 +1,6 @@
 package telemetry.simulator;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.random.RandomGenerator;
+import java.util.stream.Collectors;
 
 /**
  * The charger: measures on the 5-minute grid, buffers, and pushes according to ADR 0004 and ADR 0012.
@@ -32,6 +34,9 @@ final class Simulator {
 
     /** Acknowledged samples kept for REPLAY_OVERLAP and CORRECTION (state.json ring). */
     static final int ACK_RING_SIZE = 20;
+
+    /** Largest change a CORRECTION makes to a past reading, in Wh (a small fraction of one interval). */
+    static final int CORRECTION_MAX_WH = 50;
 
     private static final int OVERLAP_MAX = 5;
     private static final System.Logger LOG = System.getLogger("telemetry.simulator");
@@ -195,11 +200,44 @@ final class Simulator {
         if (!state.acked.isEmpty() && faults.fires(Fault.CORRECTION)) {
             List<Sample> past = new ArrayList<>(state.acked);
             Sample original = past.get(random.nextInt(past.size()));
-            double factor = 1 + (random.nextBoolean() ? 1 : -1) * (0.02 + 0.08 * random.nextDouble());
+            long corrected = plausibleCorrection(original, past);
             enqueue(new Sample(original.interval(), original.timestamp(), state.nextSequence++,
-                    Math.round(original.energyWh() * factor), original.temperatureC()));
-            LOG.log(System.Logger.Level.INFO, "fault CORRECTION: interval {0} re-emitted", original.interval());
+                    corrected, original.temperatureC()));
+            LOG.log(System.Logger.Level.INFO, "fault CORRECTION: interval {0} re-emitted, {1} Wh instead of {2} Wh",
+                    original.interval(), corrected, original.energyWh());
         }
+    }
+
+    /**
+     * A small revision of a past reading: at most {@link #CORRECTION_MAX_WH} away from the original and kept between
+     * its acknowledged neighbours, so it reads as a plain new revision, not a meter swap or a jump.
+     */
+    private long plausibleCorrection(Sample original, List<Sample> past) {
+        Sample previous = null;
+        Sample next = null;
+        for (Sample candidate : past) {
+            if (candidate.interval().isBefore(original.interval())
+                    && (previous == null || candidate.interval().isAfter(previous.interval()))) {
+                previous = candidate;
+            }
+            if (candidate.interval().isAfter(original.interval())
+                    && (next == null || candidate.interval().isBefore(next.interval()))) {
+                next = candidate;
+            }
+        }
+        long low = original.energyWh() - CORRECTION_MAX_WH;
+        long high = original.energyWh() + CORRECTION_MAX_WH;
+        if (previous != null) {
+            low = Math.max(low, previous.energyWh());
+        }
+        if (next != null) {
+            high = Math.min(high, next.energyWh());
+        }
+        if (low > high) {
+            return original.energyWh();
+        }
+        long delta = (random.nextBoolean() ? 1 : -1) * (1 + random.nextInt(CORRECTION_MAX_WH));
+        return Math.max(low, Math.min(high, original.energyWh() + delta));
     }
 
     /** Next watts from the charging session plan; starts a new session when idle and lucky. */
@@ -251,8 +289,8 @@ final class Simulator {
     // ----- pushing ----------------------------------------------------------------------------------------
 
     /**
-     * Flushes the buffer, oldest first, in batches of at most {@code batchLimit}, until it is empty. Retries
-     * happen here, with backoff and sampling in between, so samples keep accumulating during an outage.
+     * Flushes the buffer, oldest first, in batches of at most {@code batchLimit}, until it is empty. Each batch is
+     * frozen once and retried with the identical body (ADR 0012), see {@link #flush}.
      */
     void pushCycle() {
         if (state.offlineRemaining > 0) {
@@ -269,93 +307,130 @@ final class Simulator {
         if (faults.fires(Fault.MALFORMED)) {
             sendMalformed(rated);
         }
-        boolean overlap = state.buffer.size() > 1 && !state.acked.isEmpty() && faults.fires(Fault.REPLAY_OVERLAP);
 
         batchLimit = config.maxBatchSize();
+        // Replayed copies ride along with the first batch only; they are dropped once that batch settles.
+        List<Sample> copies = state.buffer.size() > 1 && !state.acked.isEmpty() && faults.fires(Fault.REPLAY_OVERLAP)
+                ? overlapCopies() : List.of();
+        while (!state.buffer.isEmpty()) {
+            List<Sample> buffered = nextBuffered(batchLimit - copies.size());
+            flush(copies, buffered, rated);
+            copies = List.of();
+        }
+    }
+
+    /**
+     * Sends one frozen batch until it gets an outcome that is not a retry. The body is built once and every retry
+     * resends it unchanged, so the poison counter and the backoff refer to the same request. Samples measured during
+     * backoff stay in the buffer for a later batch.
+     */
+    private void flush(List<Sample> copies, List<Sample> buffered, Integer rated) {
+        List<Sample> batch = new ArrayList<>(copies);
+        batch.addAll(buffered);
+        String body = Json.requestBody(rated, config.firmwareVersion(), batch);
+        persist();
+
         int attempt = 0;
         int failures500 = 0;
-        String lastKey = null;
-        boolean first = true;
-        while (!state.buffer.isEmpty()) {
-            List<Sample> copies = first && overlap ? overlapCopies() : List.of();
-            first = false;
-            int buffered = Math.min(state.buffer.size(), batchLimit - copies.size());
-            List<Sample> fromBuffer = new ArrayList<>(buffered);
-            for (Sample sample : state.buffer) {
-                if (fromBuffer.size() == buffered) {
-                    break;
-                }
-                fromBuffer.add(sample);
-            }
-            List<Sample> batch = new ArrayList<>(copies);
-            batch.addAll(fromBuffer);
-            String key = fromBuffer.get(0).sequence() + "/" + batch.size();
-
-            Uplink.Result result = uplink.post(Json.requestBody(rated, config.firmwareVersion(), batch));
+        boolean after500 = false;
+        while (true) {
+            Uplink.Result result = uplink.post(body);
             int status = result.status();
 
             if (status >= 200 && status < 300) {
-                acknowledge(fromBuffer);
+                acknowledge(buffered);
                 persist();
-                attempt = 0;
-                failures500 = 0;
-                lastKey = null;
-                batchLimit = config.maxBatchSize();
-            } else if (status == 413) {
-                attempt = 0;
-                failures500 = 0;
-                lastKey = null;
+                return;
+            }
+            if (status == 500) {
+                // The backoff starts afresh when the outcome class changes, so earlier 503s do not slow the poison check.
+                if (!after500) {
+                    attempt = 0;
+                }
+                after500 = true;
+                failures500++;
+                if (failures500 < config.poisonThreshold()) {
+                    attempt = retry(attempt, "500 server error");
+                    continue;
+                }
+                poisoned(batch, buffered);
+                persist();
+                return;
+            }
+            if (status == 413) {
                 if (batch.size() == 1) {
-                    deadLetter(fromBuffer, status, "413 single sample exceeds the body limit");
-                    persist();
+                    deadLetter(buffered, status, "413 single sample exceeds the body limit");
                 } else {
                     batchLimit = Math.max(1, batch.size() / 2);
                     LOG.log(System.Logger.Level.WARNING, "413, halving batch to {0} samples", batchLimit);
                 }
-            } else if (status == 422) {
-                attempt = 0;
-                failures500 = 0;
-                lastKey = null;
-                List<Sample> rejected = rejectedSamples(result.body(), copies.size(), fromBuffer);
-                if (rejected.isEmpty()) {
-                    LOG.log(System.Logger.Level.WARNING, "422 without a usable index, dead-lettering the batch");
-                    rejected = fromBuffer;
-                }
-                deadLetter(rejected, status, "422 unusable sample, resending the rest");
                 persist();
-            } else if (status == 400 || status == 415) {
-                attempt = 0;
-                failures500 = 0;
-                lastKey = null;
-                deadLetter(fromBuffer, status, status + " request rejected, batch dead-lettered");
+                return;
+            }
+            if (status == 422) {
+                unprocessable(copies.size(), buffered, result.body());
                 persist();
-            } else if (status == 500) {
-                failures500 = key.equals(lastKey) ? failures500 + 1 : 1;
-                lastKey = key;
-                if (failures500 >= config.poisonThreshold()) {
-                    failures500 = 0;
-                    lastKey = null;
-                    if (batch.size() > 1) {
-                        batchLimit = Math.max(1, (batch.size() + 1) / 2);
-                        LOG.log(System.Logger.Level.WARNING, "batch failed {0} times with 500, bisecting to {1} samples",
-                                config.poisonThreshold(), batchLimit);
-                        continue;
-                    }
-                    LOG.log(System.Logger.Level.ERROR, "poison sample, sequence {0} interval {1}: dead-lettered after {2} 500s",
-                            fromBuffer.get(0).sequence(), fromBuffer.get(0).interval(), config.poisonThreshold());
-                    deadLetter(fromBuffer, status, "500 poison sample");
-                    persist();
-                    batchLimit = config.maxBatchSize();
-                    continue;
-                }
-                attempt = retry(attempt, "500 server error");
-            } else {
-                // 503, timeouts, refused connections, and any other status: retry the same batch.
-                failures500 = 0;
-                lastKey = null;
-                attempt = retry(attempt, result.transportFailed() ? "transport: " + result.error() : "status " + status);
+                return;
+            }
+            if (status == 400 || status == 415) {
+                deadLetter(buffered, status, status + " request rejected, batch dead-lettered");
+                persist();
+                return;
+            }
+            // 503, timeouts, refused connections and other statuses: retry the identical batch.
+            if (after500) {
+                attempt = 0;
+            }
+            after500 = false;
+            failures500 = 0;
+            attempt = retry(attempt, result.transportFailed() ? "transport: " + result.error() : "status " + status);
+        }
+    }
+
+    /** A 422 dead-letters the buffered samples its body names; the rest is resent in the next batch. */
+    private void unprocessable(int copyCount, List<Sample> buffered, String body) {
+        Set<Integer> indices = rejectedIndices(body);
+        List<Sample> rejected = new ArrayList<>();
+        for (int index : indices) {
+            int position = index - copyCount;
+            if (position >= 0 && position < buffered.size()) {
+                rejected.add(buffered.get(position));
             }
         }
+        if (!rejected.isEmpty()) {
+            deadLetter(rejected, 422, "422 unusable sample, resending the rest");
+        } else if (copyCount > 0) {
+            LOG.log(System.Logger.Level.INFO, "422 named no buffered sample, resending without the replayed copies");
+        } else {
+            // Guarantees progress: a 422 that names nothing usable must not stall the buffer.
+            LOG.log(System.Logger.Level.WARNING, "422 without a usable index, dead-lettering the batch");
+            deadLetter(buffered, 422, "422 without usable indices, batch dead-lettered");
+        }
+    }
+
+    /** POISON_THRESHOLD consecutive 500s for one frozen batch: bisect, or dead-letter the single poison sample. */
+    private void poisoned(List<Sample> batch, List<Sample> buffered) {
+        if (batch.size() > 1) {
+            batchLimit = Math.max(1, (batch.size() + 1) / 2);
+            LOG.log(System.Logger.Level.WARNING, "batch failed {0} times with 500, bisecting to {1} samples",
+                    config.poisonThreshold(), batchLimit);
+            return;
+        }
+        LOG.log(System.Logger.Level.ERROR, "poison sample, sequence {0} interval {1}: dead-lettered after {2} 500s",
+                buffered.get(0).sequence(), buffered.get(0).interval(), config.poisonThreshold());
+        deadLetter(buffered, 500, "500 poison sample");
+    }
+
+    /** The next up to {@code limit} buffered samples, oldest first. */
+    private List<Sample> nextBuffered(int limit) {
+        List<Sample> out = new ArrayList<>(Math.min(limit, state.buffer.size()));
+        for (Sample sample : state.buffer) {
+            if (out.size() >= limit) {
+                break;
+            }
+            out.add(sample);
+        }
+        return out;
     }
 
     /** Backoff sleep, then sampling for the time slept. Returns the next attempt number. */
@@ -369,13 +444,11 @@ final class Simulator {
     }
 
     private void acknowledge(List<Sample> sent) {
-        for (Sample ignored : sent) {
-            Sample done = state.buffer.pollFirst();
-            state.acked.addLast(done);
-        }
+        state.acked.addAll(sent);
         while (state.acked.size() > ACK_RING_SIZE) {
             state.acked.pollFirst();
         }
+        removeFromBuffer(sent);
     }
 
     /** Removes samples from the buffer and appends them to dead-letter.jsonl. */
@@ -391,35 +464,35 @@ final class Simulator {
             store.appendDeadLetter(Json.write(line));
             LOG.log(System.Logger.Level.WARNING, "dead-lettered sequence {0} ({1})", sample.sequence(), reason);
         }
-        state.buffer.removeAll(samples);
+        removeFromBuffer(samples);
     }
 
-    /** Buffered samples named by a 422 body; indices count from the start of the request array. */
-    private static List<Sample> rejectedSamples(String body, int copyCount, List<Sample> fromBuffer) {
+    /** Removes by sequence, so samples already dropped by the bounded buffer are simply absent. */
+    private void removeFromBuffer(List<Sample> samples) {
+        Set<Long> sequences = samples.stream().map(Sample::sequence).collect(Collectors.toSet());
+        state.buffer.removeIf(sample -> sequences.contains(sample.sequence()));
+    }
+
+    /** The indices named by a 422 body's {@code errors}; empty when the body is unparseable or names none. */
+    private static Set<Integer> rejectedIndices(String body) {
         Set<Integer> indices = new TreeSet<>();
-        if (body != null) {
-            try {
-                JsonNode errors = Json.MAPPER.readTree(body).path("errors");
-                if (errors.isArray()) {
-                    for (JsonNode error : errors) {
-                        JsonNode index = error.get("index");
-                        if (index != null && index.canConvertToInt()) {
-                            indices.add(index.asInt());
-                        }
+        if (body == null) {
+            return indices;
+        }
+        try {
+            JsonNode errors = Json.MAPPER.readTree(body).path("errors");
+            if (errors.isArray()) {
+                for (JsonNode error : errors) {
+                    JsonNode index = error.get("index");
+                    if (index != null && index.canConvertToInt()) {
+                        indices.add(index.asInt());
                     }
                 }
-            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-                return List.of();
             }
+        } catch (JsonProcessingException e) {
+            return new TreeSet<>();
         }
-        List<Sample> rejected = new ArrayList<>();
-        for (int index : indices) {
-            int position = index - copyCount;
-            if (position >= 0 && position < fromBuffer.size()) {
-                rejected.add(fromBuffer.get(position));
-            }
-        }
-        return rejected;
+        return indices;
     }
 
     /** Replays up to {@code OVERLAP_MAX} of the most recent acknowledged samples in front of the buffer. */
@@ -435,7 +508,10 @@ final class Simulator {
         return copies;
     }
 
-    /** Broken JSON, built from a copy of the oldest buffered sample and sent once. The buffer is never touched. */
+    /**
+     * Broken JSON, built from a copy of the oldest buffered sample and sent once. The buffer is never touched. A 400
+     * is dead-lettered as the raw garbage, so the probe shows up in dead-letter.jsonl.
+     */
     private void sendMalformed(Integer rated) {
         Sample head = state.buffer.peekFirst();
         if (head == null) {
@@ -446,6 +522,15 @@ final class Simulator {
         Uplink.Result result = uplink.post(broken);
         LOG.log(System.Logger.Level.INFO, "fault MALFORMED: sent {0} broken bytes, answered {1}",
                 broken.length(), result.status());
+        if (result.status() == 400) {
+            ObjectNode line = Json.MAPPER.createObjectNode();
+            line.put("at", clock.instant().toString());
+            line.put("chargerId", config.chargerId());
+            line.put("status", 400);
+            line.put("reason", "MALFORMED probe: broken JSON rejected");
+            line.put("body", broken);
+            store.appendDeadLetter(Json.write(line));
+        }
     }
 
     private Integer badRating() {

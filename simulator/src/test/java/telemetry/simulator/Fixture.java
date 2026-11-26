@@ -86,7 +86,10 @@ final class Fixture implements AutoCloseable {
         }
     }
 
-    /** Sequences of dead-lettered samples in file order. Empty when nothing was dead-lettered. */
+    /**
+     * Sequences of dead-lettered samples in file order. Empty when nothing was dead-lettered. Lines without a
+     * {@code sample} (the MALFORMED probe's raw body) are not samples and are skipped.
+     */
     List<Long> deadLetterSequences() {
         Path file = dir.resolve(StateStore.DEAD_LETTER_FILE);
         List<Long> out = new ArrayList<>();
@@ -95,7 +98,10 @@ final class Fixture implements AutoCloseable {
         }
         try {
             for (String line : Files.readAllLines(file)) {
-                out.add(TestJson.parse(line).get("sample").get("sequence").asLong());
+                var node = TestJson.parse(line);
+                if (node.has("sample")) {
+                    out.add(node.get("sample").get("sequence").asLong());
+                }
             }
         } catch (IOException e) {
             throw new IllegalStateException(e);
