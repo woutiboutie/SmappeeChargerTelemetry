@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -266,6 +268,71 @@ class JdbcSampleStoreIT {
                 assertThat(pushed.recordedAt()).isAfter(previous);
             }
             previous = pushed.recordedAt();
+        }
+    }
+
+    @Test
+    void recordedAtStaysAfterLastPushWhenTheDatabaseClockStepsBack() throws SQLException {
+        String charger = MysqlContainerSupport.newChargerId("clamp");
+        Pushed first = push(charger, List.of(sample(at(4, 0), 1, 10L)), 0);
+        // Simulate a clock step back: last_push_at lies an hour ahead of the database clock (ADR 0006 clamp).
+        try (Connection other = dataSource.getConnection();
+                PreparedStatement skew = other.prepareStatement(
+                        "UPDATE charger SET last_push_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR WHERE id = ?")) {
+            skew.setString(1, charger);
+            assertThat(skew.executeUpdate()).isEqualTo(1);
+        }
+        Instant skewedLastPush = registry.find(charger).orElseThrow().lastPushAt();
+        assertThat(skewedLastPush).isAfter(first.recordedAt().plus(Duration.ofMinutes(59)));
+
+        Pushed second = push(charger, List.of(sample(at(4, 5), 2, 20L)), 0);
+
+        assertThat(second.recordedAt()).isEqualTo(skewedLastPush.plusNanos(1_000));
+        assertThat(store.recentBatches(charger, 1)).extracting(IngestBatch::receivedAt)
+                .containsExactly(second.recordedAt());
+        assertThat(store.latestRevision(charger)).hasValueSatisfying(r -> {
+            assertThat(r.recordedAt()).isEqualTo(second.recordedAt());
+            assertThat(r.sample().sequence()).isEqualTo(2L);
+        });
+        Instant now = Instant.now().plus(Duration.ofDays(2));
+        assertThat(store.belief(charger, at(4, 5), now)).hasValueSatisfying(r ->
+                assertThat(r.recordedAt()).isEqualTo(second.recordedAt()));
+        assertThat(store.belief(charger, at(4, 5), second.recordedAt().minusNanos(1_000))).isEmpty();
+        assertThat(registry.find(charger)).hasValueSatisfying(info ->
+                assertThat(info.lastPushAt()).isEqualTo(second.recordedAt()));
+    }
+
+    @Test
+    void asOfWithSubMicrosecondDigitsIsFloored() {
+        String charger = MysqlContainerSupport.newChargerId("floor");
+        Pushed pushed = push(charger, List.of(sample(at(6, 0), 1, 5L)), 0);
+        // 400 ns before the recording time floors to one microsecond before it: not yet believed.
+        Instant justBefore = pushed.recordedAt().minusNanos(400);
+        assertThat(store.belief(charger, at(6, 0), justBefore)).isEmpty();
+        // 400 ns after the recording time floors to the recording time itself: believed.
+        assertThat(store.belief(charger, at(6, 0), pushed.recordedAt().plusNanos(400))).hasValueSatisfying(r ->
+                assertThat(r.recordedAt()).isEqualTo(pushed.recordedAt()));
+    }
+
+    @Test
+    void unitOfWorkRunsAtReadCommittedWithAutoCommitOff() throws SQLException {
+        String charger = MysqlContainerSupport.newChargerId("iso");
+        try (Connection real = dataSource.getConnection()) {
+            JdbcSampleStore onOneConnection = new JdbcSampleStore();
+            MysqlContainerSupport.injectDataSource(onOneConnection,
+                    FaultInjectingDataSource.sharingOneConnection(real));
+            onOneConnection.inChargerTransaction(charger, tx -> {
+                try (Statement statement = real.createStatement();
+                        ResultSet rs = statement.executeQuery(
+                                "SELECT @@SESSION.transaction_isolation, @@SESSION.autocommit")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getString(1)).isEqualTo("READ-COMMITTED");
+                    assertThat(rs.getInt(2)).isZero();
+                } catch (SQLException e) {
+                    throw new IllegalStateException(e);
+                }
+                return null;
+            });
         }
     }
 
