@@ -12,6 +12,8 @@ instance, configured entirely through environment variables. Design: ADR 0012, w
   does not backfill again.
 - **Pushing:** every `PUSH_INTERVAL` plus a persisted `PUSH_OFFSET`, `POST {INGEST_URL}/chargers/{CHARGER_ID}/samples`.
   The buffer is a bounded FIFO (`BUFFER_MAX_SAMPLES`, drop-oldest with a log line).
+  A batch is frozen once and every retry resends the identical body; samples measured during backoff wait for the
+  next batch. The poison counter and the backoff restart when the outcome changes from 503 to 500 or back.
 - **Responses:** 200 acknowledges. 413 halves the batch, and a single sample is dead-lettered. 422 dead-letters
   the listed indices and resends the rest. 400 and 415 dead-letter the batch. 500 retries with backoff and, after
   `POISON_THRESHOLD` consecutive 500s for one batch, bisects it. A single poison sample is dead-lettered with an
@@ -62,4 +64,5 @@ CHARGER_ID=charger-001 INGEST_URL=http://localhost:8080/api/v1 STATE_DIR=/tmp/ch
 `com.sun.net.httpserver` standing in for the backend. They cover backoff, configuration, the state store
 (round-trip, a crash before rename, a corrupt file), the session model, and every response path, including
 bisection, 413 halving, 422 indices, the buffer bound, restart without re-backfill, persisted offsets, the
-MALFORMED isolation and per-profile faults.
+MALFORMED isolation, per-profile faults and the wire effect of each fault (CORRECTION stays within 50 Wh of the
+original, and a poison batch is dead-lettered after an outage without growing).
