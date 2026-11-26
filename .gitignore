@@ -13,3 +13,6 @@ build/
 
 # Case brief from Smappee (kept locally, not redistributed)
 Smappee Backend Case.pdf
+
+# Git worktrees used for parallel agent work
+.claude/worktrees/

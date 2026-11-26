@@ -1,0 +1,3 @@
+Bundle-SymbolicName: telemetry.api
+Bundle-Name: Charger Telemetry API
+Bundle-Description: Exported contract of the telemetry backend: records, service interfaces and error types.
